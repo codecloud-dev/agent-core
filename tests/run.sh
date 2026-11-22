@@ -15,3 +15,4 @@ node tests/core.test.cjs
 node tests/adapters.test.cjs
 node tests/reliability.test.cjs
 node tests/graph.test.cjs
+node tests/telemetry.test.cjs

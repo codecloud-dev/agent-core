@@ -5,6 +5,10 @@
 // 核心不依赖任何平台：所有持久化走注入的 Storage，所有可观测事件走注入的 observer。
 
 import type { Storage } from './types';
+import {
+  getGlobalTelemetry, SEM,
+  type Span, type Telemetry, type Tracer,
+} from './telemetry';
 
 // ============ 公共类型 ============
 
@@ -180,6 +184,8 @@ export interface CompileOptions<S> {
   /** 单步上限，防自激循环，默认 100 */
   maxSteps?: number;
   now?: () => Date;
+  /** 可观测后端；不传则用全局注入的 Telemetry（默认 no-op）。 */
+  telemetry?: Telemetry;
 }
 
 export interface InvokeOptions<S> {
@@ -228,6 +234,14 @@ export class CompiledGraph<S = any> {
       try { await this.opts.observer?.(e); } catch { /* 可观测失败不影响主流程 */ }
     };
     const nowIso = () => (this.opts.now ? this.opts.now() : new Date()).toISOString();
+
+    // 可观测：与 observer 正交。observer 收本地事件流，tracer 收分布式跨度；
+    // 两者都允许失败而不影响图执行。
+    const tracer: Tracer = (this.opts.telemetry ?? getGlobalTelemetry()).tracer('@mox/agent-core');
+    const runId = `run-${nowIso()}`;
+    const rootSpan = safeStart(tracer, 'agent.graph.invoke', {
+      [SEM.RUN_ID]: runId,
+    });
 
     let state: S;
     let pending: string[];
@@ -317,6 +331,11 @@ export class CompiledGraph<S = any> {
 
       const t0 = Date.now();
       await emit({ type: 'node_start', step, node: name, ts: nowIso(), state });
+      const nodeSpan = safeStart(tracer, 'agent.graph.node', {
+        [SEM.RUN_ID]: runId,
+        [SEM.NODE]: name,
+        [SEM.STEP]: step,
+      }, rootSpan);
       const ctx: NodeContext<S> = {
         step,
         signal: opts.signal,
@@ -328,6 +347,7 @@ export class CompiledGraph<S = any> {
         const patch = await node(state, ctx);
         state = this.internals.reducer(state, patch);
         await emit({ type: 'node_end', step, node: name, ts: nowIso(), state, durationMs: Date.now() - t0 });
+        safeEnd(nodeSpan, 'OK');
         step += 1;
         resumeValue = undefined;
         resumed = false;
@@ -345,6 +365,7 @@ export class CompiledGraph<S = any> {
       } catch (e) {
         if (e instanceof InterruptSignal) {
           const payload = e.payload;
+          safeEnd(nodeSpan, 'OK', undefined, 'interrupted');
           const cp = await save({
             step, node: name, next: [name, ...pending], state,
             status: 'interrupted', interrupt: { node: name, payload },
@@ -356,6 +377,7 @@ export class CompiledGraph<S = any> {
           };
         } else {
           const msg = e instanceof Error ? e.message : String(e);
+          safeEnd(nodeSpan, 'ERROR', e);
           const cp = await save({
             step, node: name, next: [name, ...pending], state, status: 'error', error: msg,
           });
@@ -371,6 +393,11 @@ export class CompiledGraph<S = any> {
       await emit({ type: 'end', step, ts: nowIso(), state });
       final = { status: 'done', state, checkpointId: cp.id, events, steps: step };
     }
+    safeEnd(rootSpan, final.status === 'error' ? 'ERROR' : 'OK', undefined, final.status, {
+      [SEM.STATUS]: final.status,
+      [SEM.STEPS]: final.steps,
+      [SEM.CHECKPOINT]: final.checkpointId,
+    });
     return final;
   }
 
@@ -420,6 +447,32 @@ export class CompiledGraph<S = any> {
     idx.ids.push(id);
     await this.storage.setJSON(this.prefix + INDEX_SUFFIX, idx);
   }
+}
+
+// 可观测工具：任何 tracer 异常都吞掉，绝不影响图执行。
+function safeStart(tracer: Tracer, name: string, attrs: Record<string, string | number>, parent?: Span): Span {
+  try {
+    return tracer.startSpan(name, { attributes: attrs as any, ...(parent ? { parent } : {}) });
+  } catch {
+    return { setAttribute() { return this; }, setAttributes() { return this; }, addEvent() { return this; },
+      recordException() { return this; }, setStatus() { return this; }, end() {}, isRecording: () => false } as Span;
+  }
+}
+
+function safeEnd(
+  span: Span,
+  status: 'OK' | 'ERROR',
+  error?: unknown,
+  statusDetail?: string,
+  attrs?: Record<string, string | number>,
+): void {
+  try {
+    if (attrs) span.setAttributes(attrs as any);
+    if (statusDetail) span.setAttribute(SEM.STATUS, statusDetail);
+    span.setStatus({ code: status, ...(status === 'ERROR' && error ? { message: String(error) } : {}) });
+    if (status === 'ERROR' && error) span.recordException(error);
+    span.end();
+  } catch { /* 可观测失败不影响主流程 */ }
 }
 
 // 未注入 checkpointer 时用的进程内实现：只依赖 Storage 接口，保持平台无关。

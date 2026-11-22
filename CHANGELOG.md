@@ -4,6 +4,14 @@
 
 本文件记录**显著的**用户可见变更。琐碎的排版、内部重构、CI 微调不单独列条目；完整逐笔记录请看 [提交历史](../../commits/main) 与 [Releases](../../releases)。
 
+## [1.2.0] - 2026-11-22
+
+### 新增
+
+- **零依赖可观测性**：新增 `Telemetry / Tracer / Span` 注入式接口与默认 no-op 实现，形状对齐 OpenTelemetry。不引入任何硬依赖，接入方可选接 OTel SDK 或自定义后端。
+- `StateGraph` 执行自动产生 `agent.graph.invoke` 根跨度与每节点子跨度，携带 run_id、节点名、步数、状态、耗时等属性；节点异常记录为 `ERROR` 并记录异常。可用 `CompileOptions.telemetry` 注入，或用 `setGlobalTelemetry()` 全局注入。
+- 可观测失败一律吞掉，不影响图执行；与既有 `observer` 事件流正交。
+
 ## [1.1.4] - 2026-11-21
 
 ### 变更

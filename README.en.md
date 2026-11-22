@@ -19,7 +19,7 @@
   <a href="https://github.com/codecloud-dev/agent-core/blob/main/LICENSE"><img src="https://img.shields.io/github/license/codecloud-dev/agent-core?style=flat-square&color=37d5d3" alt="License"></a>
   <a href="https://github.com/codecloud-dev/agent-core/stargazers"><img src="https://img.shields.io/github/stars/codecloud-dev/agent-core?style=flat-square&color=ff7ac3" alt="Stars"></a>
   <a href="https://github.com/codecloud-dev/agent-core/commits/main"><img src="https://img.shields.io/github/last-commit/codecloud-dev/agent-core?style=flat-square&color=8a7bff" alt="Last commit"></a>
-  <a href="https://github.com/codecloud-dev/agent-core"><img src="https://img.shields.io/badge/tests-116_passed-3DDC84?style=flat-square" alt="tests: 116 passed"></a>
+  <a href="https://github.com/codecloud-dev/agent-core"><img src="https://img.shields.io/badge/tests-144_passed-3DDC84?style=flat-square" alt="tests: 144 passed"></a>
   <a href="https://github.com/codecloud-dev/agent-core/pulls"><img src="https://img.shields.io/badge/PRs-welcome-8a7bff?style=flat-square&logo=github&logoColor=white" alt="PRs welcome"></a>
 </p>
 
@@ -99,7 +99,7 @@ npm run build
 npm i @codecloud-dev/agent-core
 ```
 
-> Publish status: current development version is `1.1.2` (`prepublishOnly` builds automatically). npm currently has 1.1.1 published; just run the `npm i` above to install. Docs and examples track the current version.
+> Publish status: current version is `1.2.0` (`prepublishOnly` builds automatically), published on npm — just run the `npm i` above. Docs and examples track the current version.
 
 To bundle for edge runtimes (Cloudflare Workers, etc.), use esbuild/workerd (no native deps):
 
@@ -463,11 +463,12 @@ class RedisStorage implements Storage {
 | Node-file `NodeStorage` | ✅ **new in 1.0.0** | zero-dep Node persistence |
 | Runnable dev examples `examples/` | ✅ **new in 1.0.0** | quickstart / custom-adapter template |
 | Full dev docs + API reference | ✅ **new in 1.0.0** | this README |
-| npm public release | ✅ published | `@codecloud-dev/agent-core`; 1.1.1 live, 1.1.2 pending release |
+| npm public release | ✅ published | `@codecloud-dev/agent-core` |
 | Stateful graph / checkpoint / HITL / time-travel | ✅ **new in 1.1.2** | `StateGraph` / `CompiledGraph`, LangGraph-style |
 | Graph observability event stream | ✅ **new in 1.1.2** | `observer` + `events`; `ActionLogger` stays as guardrail callback |
 | Concurrency-safe daily breaker (CAS claim) | ✅ **fixed in 1.1.2** | 10 concurrent calls at cap=3 no longer break through |
 | Real benchmark script | ✅ **new in 1.1.2** | `npm run bench -- 200` |
+| OpenTelemetry-style tracing | ✅ **new in 1.2.0** | zero-dependency injectable spans, compatible with `@opentelemetry/api` |
 | More official adapter examples (Redis / Prisma / DynamoDB) | ⏳ planned | community welcome |
 
 ---
@@ -497,7 +498,7 @@ No (fixed in 1.1.2). `guardExecute` atomically claims a slot before executing an
 ## 🧪 Tests
 
 ```bash
-npm test                    # esbuild bundle, then 4 test files — 116 assertions, all green
+npm test                    # esbuild bundle, then 5 test files — 144 assertions, all green
 npm run build               # cjs + esm + tsc declarations
 npx tsc --noEmit            # type check
 npm run bench -- 200        # real benchmark (run npm run build first)
@@ -505,7 +506,7 @@ npm run bench -- 200        # real benchmark (run npm run build first)
 
 Coverage: ① action normalization; ② tool tiering; ③ daily breaker (local-date bucketing + concurrent CAS claim); ④ shadow mode; ⑤ all guardExecute branches; ⑥ ReflectGate loop; ⑦ think/reflect construction & validation; ⑧ MemoryStorage / NodeStorage round-trip; ⑨ stateful graph: routing / checkpoint chain / HITL resume / time-travel fork / observability / maxSteps / error snapshots.
 
-Local `npm test` result: `47 + 9 + 23 + 37 = 116` passed, 0 failed (exit code 0). Benchmark `npm run bench -- 200` (node v22.13.1, range over 4 consecutive samples, fluctuates with load): 200-step graph / 202 checkpoints in 2.59–3.11 ms (~64k–77k steps/s); MemoryStorage write 0.42–0.59 ms / read 0.15–0.18 ms; NodeStorage per-key write 46.57–52.48 ms vs `autosync:false` + `flush()` batch 0.59–0.89 ms (~76–79x); guardExecute concurrent claims 1.35–2.04 ms (~98k–148k ops/s).
+Local `npm test` result: `47 + 9 + 23 + 41 + 24 = 144` passed, 0 failed (exit code 0). Benchmark `npm run bench -- 200` (node v22.13.1, range over 4 consecutive samples, fluctuates with load): 200-step graph / 202 checkpoints in 2.59–3.11 ms (~64k–77k steps/s); MemoryStorage write 0.42–0.59 ms / read 0.15–0.18 ms; NodeStorage per-key write 46.57–52.48 ms vs `autosync:false` + `flush()` batch 0.59–0.89 ms (~76–79x); guardExecute concurrent claims 1.35–2.04 ms (~98k–148k ops/s).
 
 ---
 

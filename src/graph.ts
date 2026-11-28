@@ -434,8 +434,14 @@ export class CompiledGraph<S = any> {
   }
 
   private nextId(): string {
-    const ms = this.opts.now ? this.opts.now().getTime() : Date.now();
-    return `cp-${ms.toString(36)}-${(this.seq++).toString(36)}`;
+    // uuid 化：旧实现 ms.toString(36)+seq 在多 Worker 下 seq 各自从 0 起，并发 invoke 可能撞 id。
+    // 这里用 crypto.randomUUID（Node 18+/Workers/浏览器均有），无则退化为时间戳+随机串，
+    // 保证跨进程唯一，不再依赖实例内 seq。
+    const g: any = typeof globalThis !== 'undefined' ? (globalThis as any) : {};
+    if (g.crypto?.randomUUID) return `cp-${g.crypto.randomUUID()}`;
+    const ms = (this.opts.now ? this.opts.now().getTime() : Date.now()).toString(36);
+    const rnd = Math.random().toString(36).slice(2, 10);
+    return `cp-${ms}-${rnd}`;
   }
 
   private async readIndex(): Promise<{ ids: string[] }> {
@@ -443,9 +449,44 @@ export class CompiledGraph<S = any> {
   }
 
   private async appendIndex(id: string): Promise<void> {
+    // CAS 重试：旧实现 read-push-write 非原子，并发 append 会丢 checkpoint 索引项。
+    // checkpoint 主体写入本身用了 setJSON，索引这里用 CAS 保证不丢。
+    const key = this.prefix + INDEX_SUFFIX;
+    if (this.storage.compareAndSwapJSON) {
+      for (let attempt = 0; attempt < 32; attempt++) {
+        const raw = await this.storage.getJSON<{ ids: string[] }>(key);
+        const idx = raw ?? { ids: [] };
+        const next = { ids: [...(Array.isArray(idx.ids) ? idx.ids : []), id] };
+        if (await this.storage.compareAndSwapJSON(key, raw, next)) return;
+      }
+      throw new Error('CompiledGraph: checkpoint 索引 CAS 连续冲突，已放弃');
+    }
+    // 无 CAS 的适配器退化为原语义（调用方需保证单写者）
     const idx = await this.readIndex();
     idx.ids.push(id);
-    await this.storage.setJSON(this.prefix + INDEX_SUFFIX, idx);
+    await this.storage.setJSON(key, idx);
+  }
+
+  /**
+   * P3：清理超过 ttlMs 的 checkpoint 及其索引项（需要 Storage.delete）。
+   * 长期运行的图会无限积累 checkpoint，这个方法提供手动/定时修剪能力。
+   */
+  async pruneCheckpoints(ttlMs: number): Promise<number> {
+    const now = this.opts.now ? this.opts.now().getTime() : Date.now();
+    const del = this.storage.delete;
+    if (!del) return 0; // 适配器不支持 delete：降级为 no-op
+    const all = await this.listCheckpoints();
+    const stale = all.filter((cp) => {
+      const t = Date.parse(cp.createdAt);
+      return Number.isFinite(t) && now - t > ttlMs;
+    });
+    for (const cp of stale) await del.call(this.storage, this.prefix + cp.id);
+    if (stale.length) {
+      // 重建索引：保留未过期项
+      const keptIds = all.filter((cp) => !stale.includes(cp)).map((cp) => cp.id);
+      await this.storage.setJSON(this.prefix + INDEX_SUFFIX, { ids: keptIds });
+    }
+    return stale.length;
   }
 }
 
@@ -484,5 +525,12 @@ class InMemoryCheckpointer implements Storage {
   }
   async setJSON(key: string, value: unknown): Promise<void> {
     this.m.set(key, JSON.stringify(value));
+  }
+  async delete(key: string): Promise<void> {
+    this.m.delete(key);
+  }
+  async listKeys(prefix?: string): Promise<string[]> {
+    const keys = [...this.m.keys()];
+    return prefix ? keys.filter((k) => k.startsWith(prefix)) : keys;
   }
 }

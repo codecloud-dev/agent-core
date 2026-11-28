@@ -34,6 +34,15 @@ export class MemoryStorage implements Storage {
     return true;
   }
 
+  async delete(key: string): Promise<void> {
+    this.store.delete(key);
+  }
+
+  async listKeys(prefix?: string): Promise<string[]> {
+    const keys = [...this.store.keys()];
+    return prefix ? keys.filter((k) => k.startsWith(prefix)) : keys;
+  }
+
   /** 清空全部键值（仅供测试 / 重置场景使用） */
   clear(): void {
     this.store.clear();

@@ -2,6 +2,7 @@
 // 把「思考链 + 执行后自检」做成真实可复用的协议，而不是一句提示词。
 
 import type { Action, ThinkAction, ReflectAction, ThinkReasoning, Perspective } from './types';
+import { DEFAULT_PERSPECTIVES } from './types';
 
 // 归一化模型输出为「动作数组」：兼容「单个动作对象」与「一次吐多个动作的 JSON 数组」。
 // 模型偶尔把 think 与随后的 call 打包成 [{think},{call}]；不支持数组会让数组整体
@@ -20,7 +21,9 @@ export function normalizeActions(parsed: unknown): Action[] {
   return [];
 }
 
-const PERSPECTIVES: Perspective[] = ['决策者', '用户', '安全', '成本'];
+// 默认视角集：仅作建议/默认校验清单，不再是类型系统里的硬编码联合。
+// 接入方传自定义视角列表给 missingPerspectives / buildThinkSkeleton 即可覆盖。
+export const PERSPECTIVES: string[] = [...DEFAULT_PERSPECTIVES];
 
 // 构造 think 动作（带四视角推理骨架）。
 export function buildThink(reasoning: ThinkReasoning, text?: string): ThinkAction {
@@ -51,10 +54,23 @@ export function isReflect(a: unknown): a is ReflectAction {
   return !!a && typeof a === 'object' && (a as any).action === 'reflect';
 }
 
-// 校验四视角是否齐全（缺视角说明元认知没跑满，可用于引擎级把关）。
-export function missingPerspectives(r: ThinkReasoning | undefined): Perspective[] {
-  if (!r || !r.perspectives) return [...PERSPECTIVES];
-  return PERSPECTIVES.filter((p) => !r.perspectives[p] || !String(r.perspectives[p]).trim());
+// 校验视角是否齐全（缺视角说明元认知没跑满，可用于引擎级把关）。
+// 第二参数可注入「本次要求的视角列表」：不传则用默认四视角（向后兼容），
+// 传 [] 表示不校验（返回 []），传自定义列表则按自定义视角校验。
+export function missingPerspectives(
+  r: ThinkReasoning | undefined,
+  required: readonly string[] = PERSPECTIVES,
+): string[] {
+  if (required.length === 0) return [];
+  if (!r || !r.perspectives) return [...required];
+  return required.filter((p) => !r.perspectives[p] || !String(r.perspectives[p]).trim());
+}
+
+/** 构造一个「空视角骨架」，键来自传入视角列表（默认四视角）。 */
+export function emptyPerspectives(required: readonly string[] = PERSPECTIVES): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const p of required) out[p] = '';
+  return out;
 }
 
 // 元认知闭环门：变更类动作执行后必须先 reflect 才能收尾。

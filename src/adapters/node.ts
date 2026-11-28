@@ -104,6 +104,18 @@ export class NodeStorage implements Storage {
     return true;
   }
 
+  async delete(key: string): Promise<void> {
+    await this.ensureLoaded();
+    this.cache.delete(key);
+    if (this.autosync) await this.persist();
+  }
+
+  async listKeys(prefix?: string): Promise<string[]> {
+    await this.ensureLoaded();
+    const keys = [...this.cache.keys()];
+    return prefix ? keys.filter((k) => k.startsWith(prefix)) : keys;
+  }
+
   /** 手动落盘（autosync=false 时使用），确保退出前数据已写入文件 */
   async flush(): Promise<void> {
     await this.persist();

@@ -30,6 +30,16 @@
 
 ### 新增 / 修复 / 变更
 
+- **通用化改造（本轮）**：把「号称通用、实则写死电商/运营后台场景」的抽象抬到 SDK 层——
+  - `createCategoryPolicy()` 按 `readonly/write/destructive/network/exec` 工具类别分级，未知工具不再一律当中危，接入方无需全量覆盖业务工具名表；旧 `defaultToolTier` 保留兼容。
+  - 影子模式分 `observe`（旧语义：只拦 mid）/ `dryrun`（所有非只读动作一律模拟，对标 Terraform plan）两档。
+  - 四视角 `Perspective` / `ReflectVerdict` 从硬编码中文联合改为 `string` + 可注入视角清单，默认建议集 `DEFAULT_PERSPECTIVES` / `DEFAULT_REFLECT_VERDICTS` 仅作提示；i18n 不再被写死。
+  - `ReflectGate` 可经 `reflectMiddleware()` 接成图引擎编译期中间件，变更类节点自动挂起闭环门、answer 前未 reflect 自动驳回。
+- **多维配额 / 预算护栏**：`checkQuota()` + `commitQuota()` 支持 per-tool 独立配额、maxStepsPerRun、token 单 run/累计上限、连续失败指数退避、滑动分钟窗口（补午夜边界突刺）；`recordFailure()` / `resetQuota()` 配套。
+- **扩展能力（`extensions.ts`）**：脱敏中间件（`redact` / `withRedaction`，过滤密钥/手机号/邮箱）、多 Agent 交接（`createHandoff` / `sendHandoff` / `listHandoffs` / `consumeHandoff`）、Trace 回放（`TraceRecorder` / `renderTrace`）。
+- **图引擎健壮性**：checkpoint id 改 uuid 化（多 Worker 不再撞车）；`appendIndex` 改 CAS 重试（并发不丢索引项）；新增 `pruneCheckpoints(ttlMs)` 清理过期快照。
+- **Storage 接口扩展**：新增可选 `delete()` / `listKeys(prefix)`，三个内置适配器全部实现；用于手动复位熔断、枚举历史 run、清理旧 checkpoint。
+
 - _（暂无待发布条目）_
 
 ## [1.1.2] - 2026-11-19

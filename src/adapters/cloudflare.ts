@@ -11,6 +11,7 @@ interface D1PreparedStatement {
   bind(...values: any[]): D1PreparedStatement;
   first<T = any>(): Promise<T | null>;
   run(): Promise<unknown>;
+  all<T = any>(): Promise<{ results?: T[]; rows?: T[] } | T[]>;
 }
 export interface D1Like {
   prepare(sql: string): D1PreparedStatement;
@@ -93,6 +94,23 @@ export class D1Storage implements Storage {
       `WHERE ${this.keyCol} = ? AND ${this.valCol} = ?`;
     const res = await this.db.prepare(sql).bind(nextRaw, key, JSON.stringify(expected)).run();
     return changesOf(res) > 0;
+  }
+
+  async delete(key: string): Promise<void> {
+    const sql = `DELETE FROM ${this.table} WHERE ${this.keyCol} = ?`;
+    await this.db.prepare(sql).bind(key).run();
+  }
+
+  async listKeys(prefix?: string): Promise<string[]> {
+    const sql = prefix
+      ? `SELECT ${this.keyCol} AS k FROM ${this.table} WHERE ${this.keyCol} LIKE ?`
+      : `SELECT ${this.keyCol} AS k FROM ${this.table}`;
+    const stmt = this.db.prepare(sql);
+    const res = prefix
+      ? await stmt.bind(`${prefix.replace(/([%_])/g, '\\$1')}%`).all()
+      : await stmt.all();
+    const rows = (res as any)?.results ?? (res as any)?.rows ?? (Array.isArray(res) ? res : []);
+    return (rows as { k: string }[]).map((r) => r.k);
   }
 }
 

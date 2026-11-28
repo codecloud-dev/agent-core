@@ -1,7 +1,10 @@
 // @mox/agent-core · 分级自主护栏
 // 工具三级风险 + 单日熔断 + 影子模式。逻辑平台无关，状态存注入的 Storage。
 
-import type { Storage, ActionExecutor, ActionLogger } from './types';
+import type {
+  Storage, ActionExecutor, ActionLogger, ToolCategory, CategoryPolicy, QuotaLimits,
+} from './types';
+import { DEFAULT_CATEGORY_POLICY } from './types';
 
 export type ToolTier = 'low' | 'mid' | 'high';
 
@@ -42,6 +45,66 @@ export const defaultRemediationTier: TierPolicy = {
 
 export function getToolTier(policy: TierPolicy, tool: string): ToolTier {
   return policy[tool] || 'mid';
+}
+
+// ============ 通用化：按「工具类别」分级（不改变旧 getToolTier 行为） ============
+// 旧 defaultToolTier 是电商/运营后台专属的工具名表，保留仅为向后兼容。
+// 新接入方推荐用 createCategoryPolicy + getTierByCategory：按 tool.category 元数据判定，
+// 未知工具按类别走默认策略（readonly→low / write→mid / destructive+exec→high），
+// 不再把「所有陌生工具一律当中危」，也不需要全量覆盖一张业务表。
+
+/** 工具元数据：接入方给每个工具标注 category；可附加自定义字段。 */
+export interface ToolMeta {
+  category?: ToolCategory;
+  [key: string]: unknown;
+}
+
+/**
+ * 建一个「按类别分级」的策略解析器。
+ * @param categoryPolicy 覆盖默认分类策略（只写自己关心的类别即可）
+ * @param fallback 未标注 category 的工具的默认级别，默认 'mid'
+ */
+export function createCategoryPolicy(
+  categoryPolicy: CategoryPolicy = {},
+  fallback: ToolTier = 'mid',
+): (meta: ToolMeta | undefined) => ToolTier {
+  const merged: Record<ToolCategory, ToolTier> = { ...DEFAULT_CATEGORY_POLICY, ...categoryPolicy };
+  return (meta) => {
+    if (!meta || !meta.category) return fallback;
+    return merged[meta.category] ?? fallback;
+  };
+}
+
+/**
+ * 兼容层：把「按类别策略」套用到旧的 (policy, tool) 签名上，供 guardExecute 等沿用。
+ * toolToMeta 由接入方提供（把工具名映射到元数据）；未映射的工具走 fallback。
+ */
+export function tierForTool(
+  resolve: (meta: ToolMeta | undefined) => ToolTier,
+  tool: string,
+  toolToMeta?: (tool: string) => ToolMeta | undefined,
+): ToolTier {
+  return resolve(toolToMeta?.(tool));
+}
+
+// ============ 影子模式两档 ============
+export type ShadowMode = 'off' | 'observe' | 'dryrun';
+
+/** 读取影子模式档位：兼容旧值 '1'=observe / '0'=off，新增 'dryrun'。 */
+export async function getShadowMode(storage: Storage, key = 'agent:shadow'): Promise<ShadowMode> {
+  const raw = await storage.getJSON<string>(key);
+  if (raw === 'dryrun') return 'dryrun';
+  if (raw === '1' || raw === 'observe') return 'observe';
+  return 'off';
+}
+
+/** @deprecated 用 getShadowMode 取代；保留布尔语义（observe 视为 on）。 */
+export async function isShadowMode(storage: Storage, key = 'agent:shadow'): Promise<boolean> {
+  return (await getShadowMode(storage, key)) !== 'off';
+}
+
+export async function setShadowModeV2(storage: Storage, mode: ShadowMode, key = 'agent:shadow'): Promise<void> {
+  await storage.setJSON(key, mode === 'off' ? '0' : mode);
 }
 
 // ============ 护栏 1：单日自动变更熔断（防失控 / 防自激循环） ============
@@ -173,11 +236,8 @@ export async function bumpDailyGate(deps: BreakerDeps, today?: string): Promise<
   await deps.storage.setJSON(key, state);
 }
 
-// ============ 护栏 2：影子模式（中危只模拟不上报，先观察 Agent 决策质量） ============
-export async function isShadowMode(storage: Storage, key = 'agent:shadow'): Promise<boolean> {
-  return (await storage.getJSON<string>(key)) === '1';
-}
-
+// ============ 护栏 2：影子模式（见上方 getShadowMode / setShadowModeV2 的两档实现） ============
+/** @deprecated 用 setShadowModeV2 取代；保留布尔语义。 */
 export async function setShadowMode(storage: Storage, on: boolean, key = 'agent:shadow'): Promise<void> {
   await storage.setJSON(key, on ? '1' : '0');
 }
@@ -217,7 +277,13 @@ export async function guardExecute(
   deps: GuardDeps,
   action: string,
   args: Record<string, any>,
-  opts?: { tier?: ToolTier },
+  opts?: {
+    tier?: ToolTier;
+    /** dryrun 模式下：即使是 low 级也视为「变更」一并模拟（如物理删除、外部可见副作用） */
+    mutation?: boolean;
+    /** 本次动作消耗的 token 数（预算护栏累计用） */
+    tokens?: number;
+  },
 ): Promise<GuardResult> {
   const tier: ToolTier = opts?.tier || deps.remediationTier?.[action] || 'mid';
   const t = todayStr(deps.now);
@@ -236,14 +302,19 @@ export async function guardExecute(
   };
   if (gate.blocked) return blockedResult(gate);
 
-  const shadow = await isShadowMode(deps.storage);
-  if (shadow && tier === 'mid') {
-    safeLog(deps, 'guard', 'agent_shadow_sim', action, JSON.stringify({ action, args, note: '影子模式：仅模拟，未执行' }));
+  const shadow = await getShadowMode(deps.storage);
+  // observe（旧语义）：只拦 mid；low 照常执行、high 本就到不了。
+  // dryrun（新档）：所有 non-readonly（mid/high，以及标记了 mutation 的 low）一律模拟，不碰真实状态。
+  const shouldSimulate =
+    shadow === 'observe' ? tier === 'mid' :
+    shadow === 'dryrun' ? (tier !== 'low' || opts?.mutation === true) : false;
+  if (shouldSimulate) {
+    safeLog(deps, 'guard', 'agent_shadow_sim', action, JSON.stringify({ action, args, shadow, note: '影子模式：仅模拟，未执行' }));
     return {
       ok: true,
-      summary: `【影子模式·仅模拟】拟执行 ${action}（未真实改动），预期影响已记录待你复核`,
+      summary: `【影子模式·${shadow}·仅模拟】拟执行 ${action}（未真实改动），预期影响已记录待你复核`,
       simulated: true,
-      data: { action, args },
+      data: { action, args, shadow, planned: true },
     };
   }
 
@@ -270,4 +341,157 @@ export async function guardExecute(
   }
   if (claimed && !r.ok) await releaseGateSlot(deps, t);
   return { ok: r.ok, summary: r.summary, simulated: false, data: r.data ?? null };
+}
+
+// ============ P2：多维配额 / 预算护栏 / 失败退避 ============
+// 与上方「单日全局熔断」正交：这里提供 per-tool / per-run / token 预算 / 连续失败退避 /
+// 滑动分钟窗口。它们是独立可组合的检查器，接入方在 guardExecute 前后按需调用，
+// 不改变既有 guardExecute 的行为与测试契约（渐进增强，不破坏兼容）。
+
+export interface QuotaCheckResult {
+  allowed: boolean;
+  reason?: string;
+  /** 命中的闸名，便于可观测归因 */
+  gate?: 'perTool' | 'maxSteps' | 'tokenRun' | 'tokenTotal' | 'window' | 'backoff';
+}
+
+export interface QuotaDeps {
+  storage: Storage;
+  limits: QuotaLimits;
+  gateKey?: string;
+  now?: () => Date;
+}
+
+function quotaKey(base: string, suffix: string): string { return `${base}:${suffix}`; }
+
+/** 读取一个数字计数器（脏数据/负数一律归一为 0）。 */
+async function readCount(storage: Storage, key: string): Promise<number> {
+  const raw = await storage.getJSON<number>(key);
+  return typeof raw === 'number' && Number.isFinite(raw) && raw >= 0 ? raw : 0;
+}
+
+/**
+ * 统一的配额检查 + 占位。调用方在「真正执行动作之前」调用；
+ * 若检查通过后动作失败，可调用 releaseQuota 退回 per-tool / window 计数。
+ */
+export async function checkQuota(
+  deps: QuotaDeps,
+  ctx: { tool: string; runId: string; step?: number; tokens?: number },
+): Promise<QuotaCheckResult> {
+  const L = deps.limits;
+  const base = deps.gateKey || 'agent:quota';
+  const d = deps.now ? deps.now() : new Date();
+
+  // 1) 连续失败退避：某工具连续失败达到阈值后，熔断 N 分钟。
+  if (L.maxConsecutiveFailures && L.maxConsecutiveFailures > 0) {
+    const raw = await deps.storage.getJSON<{ count: number; until: number }>(
+      quotaKey(base, `fail:${ctx.tool}`),
+    );
+    if (raw && typeof raw.until === 'number' && raw.until > d.getTime()) {
+      return { allowed: false, reason: `${ctx.tool} 连续失败，退避中（至 ${new Date(raw.until).toISOString()}）`, gate: 'backoff' };
+    }
+    if (raw && Number.isFinite(raw.count) && raw.count >= L.maxConsecutiveFailures) {
+      const until = d.getTime() + (L.failureBackoffMinutes ?? 5) * 60_000;
+      await deps.storage.setJSON(quotaKey(base, `fail:${ctx.tool}`), { count: raw.count, until });
+      return { allowed: false, reason: `${ctx.tool} 连续失败 ${raw.count} 次，熔断 ${L.failureBackoffMinutes ?? 5} 分钟`, gate: 'backoff' };
+    }
+  }
+
+  // 2) 每工具每日独立配额。
+  if (L.perToolDaily && ctx.tool in L.perToolDaily) {
+    const cap = L.perToolDaily[ctx.tool];
+    const key = quotaKey(base, `tool:${todayStr(deps.now)}:${ctx.tool}`);
+    const n = await readCount(deps.storage, key);
+    if (n >= cap) return { allowed: false, reason: `${ctx.tool} 今日额度已用尽（${cap}）`, gate: 'perTool' };
+  }
+
+  // 3) 单 run 最大步数。
+  if (L.maxStepsPerRun && ctx.step != null && ctx.step >= L.maxStepsPerRun) {
+    return { allowed: false, reason: `单 run 步数已达上限 ${L.maxStepsPerRun}`, gate: 'maxSteps' };
+  }
+
+  // 4) token 预算（单 run / 累计）。
+  if (ctx.tokens && ctx.tokens > 0) {
+    if (L.maxTokensPerRun) {
+      const key = quotaKey(base, `tokens:run:${ctx.runId}`);
+      const used = await readCount(deps.storage, key);
+      if (used + ctx.tokens > L.maxTokensPerRun) {
+        return { allowed: false, reason: `单 run token 预算超限（${L.maxTokensPerRun}）`, gate: 'tokenRun' };
+      }
+    }
+    if (L.maxTokensTotal) {
+      const key = quotaKey(base, 'tokens:total');
+      const used = await readCount(deps.storage, key);
+      if (used + ctx.tokens > L.maxTokensTotal) {
+        return { allowed: false, reason: `累计 token 预算超限（${L.maxTokensTotal}）`, gate: 'tokenTotal' };
+      }
+    }
+  }
+
+  // 5) 滑动分钟窗口（补午夜边界突刺）：N 分钟内最多 M 次。
+  if (L.windowMinutes && L.windowMax) {
+    const key = quotaKey(base, 'window:ts');
+    const raw = await deps.storage.getJSON<number[]>(key);
+    const cutoff = d.getTime() - L.windowMinutes * 60_000;
+    const recent = Array.isArray(raw) ? raw.filter((t) => typeof t === 'number' && t >= cutoff) : [];
+    if (recent.length >= L.windowMax) {
+      return { allowed: false, reason: `${L.windowMinutes} 分钟内变更次数已达上限 ${L.windowMax}`, gate: 'window' };
+    }
+  }
+
+  return { allowed: true };
+}
+
+/** 动作成功执行后：累加 per-tool / token / 滑动窗口计数（原子性依赖 Storage CAS 或进程内锁）。 */
+export async function commitQuota(
+  deps: QuotaDeps,
+  ctx: { tool: string; runId: string; tokens?: number },
+): Promise<void> {
+  const L = deps.limits;
+  const base = deps.gateKey || 'agent:quota';
+  const d = deps.now ? deps.now() : new Date();
+  if (L.perToolDaily && ctx.tool in L.perToolDaily) {
+    const key = quotaKey(base, `tool:${todayStr(deps.now)}:${ctx.tool}`);
+    await deps.storage.setJSON(key, (await readCount(deps.storage, key)) + 1);
+  }
+  if (L.windowMinutes && L.windowMax) {
+    const key = quotaKey(base, 'window:ts');
+    const cutoff = d.getTime() - L.windowMinutes * 60_000;
+    const raw = await deps.storage.getJSON<number[]>(key);
+    const recent = Array.isArray(raw) ? raw.filter((t) => typeof t === 'number' && t >= cutoff) : [];
+    recent.push(d.getTime());
+    await deps.storage.setJSON(key, recent);
+  }
+  if (ctx.tokens && ctx.tokens > 0) {
+    if (L.maxTokensPerRun) {
+      const key = quotaKey(base, `tokens:run:${ctx.runId}`);
+      await deps.storage.setJSON(key, (await readCount(deps.storage, key)) + ctx.tokens);
+    }
+    if (L.maxTokensTotal) {
+      const key = quotaKey(base, 'tokens:total');
+      await deps.storage.setJSON(key, (await readCount(deps.storage, key)) + ctx.tokens);
+    }
+  }
+}
+
+/** 动作失败后：累加连续失败计数（达到阈值由 checkQuota 触发退避）。 */
+export async function recordFailure(deps: QuotaDeps, tool: string): Promise<void> {
+  const base = deps.gateKey || 'agent:quota';
+  const key = quotaKey(base, `fail:${tool}`);
+  const raw = await deps.storage.getJSON<{ count: number; until: number }>(key);
+  const count = raw && Number.isFinite(raw.count) ? raw.count + 1 : 1;
+  await deps.storage.setJSON(key, { count, until: 0 });
+}
+
+/** 手动复位某工具的失败计数 / 配额（需要 Storage.delete）。 */
+export async function resetQuota(deps: QuotaDeps, tool?: string): Promise<void> {
+  const base = deps.gateKey || 'agent:quota';
+  const del = deps.storage.delete;
+  if (!del) return; // 自定义适配器未实现 delete：降级为 no-op
+  const keys = await deps.storage.listKeys?.(base) ?? [];
+  for (const k of keys) {
+    if (!tool || k.includes(`:${tool}`) || k.includes(`fail:${tool}`)) {
+      await del.call(deps.storage, k);
+    }
+  }
 }

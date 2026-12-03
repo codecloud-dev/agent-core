@@ -91,6 +91,9 @@ class MemStorage {
   eq('嵌套 password 被脱敏', red.nested.password, '[REDACTED]');
   eq('手机号被脱敏', red.nested.phone, '[REDACTED]');
   eq('安全字段保留', red.nested.safe, 'ok');
+  // 回归：同一密钥在同一个字符串里出现多次时，必须全部脱敏，不能只脱第一处。
+  const multi = m.redact({ log: '联系 13800138000 或 13800138000' });
+  ok('字符串内多次出现的敏感值全部脱敏', !String(multi.log).includes('13800138000'), 'got ' + multi.log);
 
   console.log('\n[E6] 多 Agent handoff');
   const s3 = new MemStorage();

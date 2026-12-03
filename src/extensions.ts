@@ -14,7 +14,9 @@ import { DEFAULT_REDACT_RULES } from './types';
 function redactString(s: string, rules: RedactRule[]): string {
   let out = s;
   for (const rule of rules) {
-    if (rule.value) out = out.replace(rule.value, rule.replacement ?? '[REDACTED]');
+    // 同一密钥可能在日志里出现多次；replace(str) 只替换首处，会留下泄露。
+    // 用 split/join 做字面量全量替换，同时避免把 value 当正则解释。
+    if (rule.value) out = out.split(rule.value).join(rule.replacement ?? '[REDACTED]');
   }
   return out;
 }

@@ -17,3 +17,4 @@ node tests/reliability.test.cjs
 node tests/graph.test.cjs
 node tests/telemetry.test.cjs
 node tests/extensions.test.cjs
+node tests/security.test.cjs

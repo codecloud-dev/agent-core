@@ -8,6 +8,29 @@ import { DEFAULT_CATEGORY_POLICY } from './types';
 
 export type ToolTier = 'low' | 'mid' | 'high';
 
+const VALID_TIERS: ReadonlySet<string> = new Set<ToolTier>(['low', 'mid', 'high']);
+
+/**
+ * 风险级别白名单校验：只认 'low'/'mid'/'high' 三个字面量。
+ * 任何脏值（NaN、对象、原型链上捞到的 Object.prototype / constructor 等）一律回退安全默认 'mid'。
+ */
+function normalizeTier(value: unknown, fallback: ToolTier = 'mid'): ToolTier {
+  return typeof value === 'string' && VALID_TIERS.has(value) ? value as ToolTier : fallback;
+}
+
+/** 护栏数值必须有限：NaN / Infinity / 非数字一律 fail-closed 抛错，绝不静默放行。 */
+function requireFinite(value: unknown, name: string): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new Error(`agent-core: ${name} 必须是有限数字，收到 ${String(value)}（拒绝以非法限额静默放行护栏）`);
+  }
+  return value;
+}
+
+/** 外部可选数值：未提供跳过，提供了就必须是有限数。 */
+function assertOptionalFinite(value: unknown, name: string): void {
+  if (value !== undefined) requireFinite(value, name);
+}
+
 // 工具风险分级策略（示例，接入方务必按自己业务覆盖）：
 //   low  —— 低危：可逆 / 无业务影响（发公告、记记忆）。自主模式可自动执行。
 //   mid  —— 中危：有业务影响但可逆（加币 / 会员 / 调价 / 踢人 / 启停渠道）。需批准或影子模拟。
@@ -44,7 +67,10 @@ export const defaultRemediationTier: TierPolicy = {
 };
 
 export function getToolTier(policy: TierPolicy, tool: string): ToolTier {
-  return policy[tool] || 'mid';
+  // 不能用 policy[tool] 裸索引：tool='__proto__' / 'constructor' / 'toString' 会命中原型链，
+  // 把 Object.prototype 或构造器当成 ToolTier 返回，直接绕开默认 mid 分级。
+  if (!policy || !Object.prototype.hasOwnProperty.call(policy, tool)) return 'mid';
+  return normalizeTier(policy[tool]);
 }
 
 // ============ 通用化：按「工具类别」分级（不改变旧 getToolTier 行为） ============
@@ -69,9 +95,12 @@ export function createCategoryPolicy(
   fallback: ToolTier = 'mid',
 ): (meta: ToolMeta | undefined) => ToolTier {
   const merged: Record<ToolCategory, ToolTier> = { ...DEFAULT_CATEGORY_POLICY, ...categoryPolicy };
+  const safeFallback = normalizeTier(fallback);
   return (meta) => {
-    if (!meta || !meta.category) return fallback;
-    return merged[meta.category] ?? fallback;
+    if (!meta || !meta.category) return safeFallback;
+    // 同上：裸索引可能被 '__proto__' 之类的 category 命中原型链，必须查自有属性 + 白名单。
+    if (!Object.prototype.hasOwnProperty.call(merged, meta.category)) return safeFallback;
+    return normalizeTier(merged[meta.category], safeFallback);
   };
 }
 
@@ -126,8 +155,13 @@ function todayStr(now?: () => Date): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
+/** 熔断上限：null/undefined 走默认 30；NaN/Infinity/非数字等非法配置显式抛错。 */
+function resolveCap(deps: BreakerDeps): number {
+  return requireFinite(deps.defaultCap ?? 30, 'defaultCap');
+}
+
 function freshGate(cap: number, t: string): GateState {
-  return { date: t, count: 0, cap };
+  return { date: t, count: 0, cap: requireFinite(cap, 'cap') };
 }
 
 // 存储里的 gate 可能是脏数据（损坏 / 被外部改写 / 旧版本格式），
@@ -174,7 +208,7 @@ export interface GateClaim { blocked: boolean; gate: GateState; }
 
 async function claimGateSlot(deps: BreakerDeps, t: string): Promise<GateClaim> {
   const key = deps.gateKey || 'agent:gate';
-  const cap = deps.defaultCap ?? 30;
+  const cap = resolveCap(deps);
   return withGateLock(deps.storage, key, async () => {
     for (let attempt = 0; attempt < 32; attempt++) {
       const raw = await deps.storage.getJSON<GateState>(key);
@@ -198,7 +232,7 @@ async function claimGateSlot(deps: BreakerDeps, t: string): Promise<GateClaim> {
 // 执行失败时把占位退回。仍走同一把锁，且与 claim 一样用 CAS 重试避免丢更新。
 async function releaseGateSlot(deps: BreakerDeps, t: string): Promise<void> {
   const key = deps.gateKey || 'agent:gate';
-  const cap = deps.defaultCap ?? 30;
+  const cap = resolveCap(deps);
   await withGateLock(deps.storage, key, async () => {
     for (let attempt = 0; attempt < 32; attempt++) {
       const raw = await deps.storage.getJSON<GateState>(key);
@@ -219,7 +253,7 @@ export async function checkDailyGate(
   today?: string,
 ): Promise<{ blocked: boolean; remain: number; cap: number }> {
   const key = deps.gateKey || 'agent:gate';
-  const cap = deps.defaultCap ?? 30;
+  const cap = resolveCap(deps);
   const t = today || todayStr(deps.now);
   const raw = await deps.storage.getJSON<GateState>(key);
   const state = readGate(raw, cap, t);
@@ -228,7 +262,7 @@ export async function checkDailyGate(
 
 export async function bumpDailyGate(deps: BreakerDeps, today?: string): Promise<void> {
   const key = deps.gateKey || 'agent:gate';
-  const cap = deps.defaultCap ?? 30;
+  const cap = resolveCap(deps);
   const t = today || todayStr(deps.now);
   const raw = await deps.storage.getJSON<GateState>(key);
   const state = readGate(raw, cap, t);
@@ -272,7 +306,7 @@ function safeLog(deps: GuardDeps, level: string, kind: string, action: string, d
 
 // ① 单日自动变更熔断：超上限即停并告警。
 // ② 影子模式：中危动作只模拟上报、不真改。
-// ③ 仅中危成功执行计入额度；低危自由自动；高危动作根本到不了执行器（由上层批准门拦截）。
+// ③ 仅中危成功执行计入额度；低危自由自动；高危动作由本函数 fail-closed 拒绝，不依赖上层批准门。
 export async function guardExecute(
   deps: GuardDeps,
   action: string,
@@ -285,7 +319,27 @@ export async function guardExecute(
     tokens?: number;
   },
 ): Promise<GuardResult> {
-  const tier: ToolTier = opts?.tier || deps.remediationTier?.[action] || 'mid';
+  // 风险级别只认白名单：opts.tier / remediationTier 都可能被外部传入脏值或原型链属性。
+  // 裸索引 remediationTier[action] 遇到 action='__proto__' 会捞到 Object.prototype，必须查自有属性。
+  const remediation = deps.remediationTier;
+  const fromRemediation = remediation && Object.prototype.hasOwnProperty.call(remediation, action)
+    ? remediation[action]
+    : undefined;
+  const tier: ToolTier = normalizeTier(opts?.tier ?? fromRemediation);
+
+  // 纵深防御：high 级动作永不在无人确认下自动执行。即使上层批准门漏拦，
+  // 这里也 fail-closed 返回 blocked，绝不触碰 executor / 熔断额度。
+  if (tier === 'high') {
+    safeLog(deps, 'guard', 'agent_guard_block', action, JSON.stringify({ tier, note: '高危动作需人工确认，护栏拒绝自动执行' }));
+    return {
+      ok: false,
+      summary: `高危动作 ${action} 需人工确认，护栏已拒绝自动执行`,
+      simulated: false,
+      blocked: true,
+      data: { tier, reason: 'high-tier-blocked' },
+    };
+  }
+
   const t = todayStr(deps.now);
 
   // 先只读判一次，保持原有分支优先级（熔断优先于影子模拟）与日志语义。
@@ -303,7 +357,7 @@ export async function guardExecute(
   if (gate.blocked) return blockedResult(gate);
 
   const shadow = await getShadowMode(deps.storage);
-  // observe（旧语义）：只拦 mid；low 照常执行、high 本就到不了。
+  // observe（旧语义）：只拦 mid；low 照常执行、high 已在上方统一拒绝。
   // dryrun（新档）：所有 non-readonly（mid/high，以及标记了 mutation 的 low）一律模拟，不碰真实状态。
   const shouldSimulate =
     shadow === 'observe' ? tier === 'mid' :
@@ -362,6 +416,29 @@ export interface QuotaDeps {
   now?: () => Date;
 }
 
+/**
+ * 多维配额配置校验：任何一项数值非法（NaN/Infinity/非数字）都 fail-closed 抛错。
+ * 原来只用 truthy 判断，NaN 为假值会跳过检查，等于把预算/步数闸悄悄关掉。
+ */
+function assertQuotaLimits(L: QuotaLimits): void {
+  const numericKeys: (keyof QuotaLimits)[] = [
+    'globalDaily', 'maxStepsPerRun', 'maxTokensPerRun', 'maxTokensTotal',
+    'maxConsecutiveFailures', 'failureBackoffMinutes', 'windowMinutes', 'windowMax',
+  ];
+  for (const k of numericKeys) {
+    const v = L[k];
+    if (v !== undefined) requireFinite(v, `limits.${k}`);
+  }
+  if (L.perToolDaily !== undefined) {
+    if (!L.perToolDaily || typeof L.perToolDaily !== 'object') {
+      throw new Error('agent-core: limits.perToolDaily 必须是 { tool: 次数 } 对象');
+    }
+    for (const [tool, cap] of Object.entries(L.perToolDaily)) {
+      requireFinite(cap, `limits.perToolDaily.${tool}`);
+    }
+  }
+}
+
 function quotaKey(base: string, suffix: string): string { return `${base}:${suffix}`; }
 
 /** 读取一个数字计数器（脏数据/负数一律归一为 0）。 */
@@ -378,6 +455,10 @@ export async function checkQuota(
   deps: QuotaDeps,
   ctx: { tool: string; runId: string; step?: number; tokens?: number },
 ): Promise<QuotaCheckResult> {
+  // 配置和上下文数值非法时直接抛错：绝不让 NaN 把配额闸悄悄跳过。
+  assertQuotaLimits(deps.limits);
+  assertOptionalFinite(ctx.tokens, 'ctx.tokens');
+  assertOptionalFinite(ctx.step, 'ctx.step');
   const L = deps.limits;
   const base = deps.gateKey || 'agent:quota';
   const d = deps.now ? deps.now() : new Date();
@@ -447,6 +528,8 @@ export async function commitQuota(
   deps: QuotaDeps,
   ctx: { tool: string; runId: string; tokens?: number },
 ): Promise<void> {
+  assertQuotaLimits(deps.limits);
+  assertOptionalFinite(ctx.tokens, 'ctx.tokens');
   const L = deps.limits;
   const base = deps.gateKey || 'agent:quota';
   const d = deps.now ? deps.now() : new Date();

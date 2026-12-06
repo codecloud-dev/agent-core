@@ -23,21 +23,39 @@ function redactString(s: string, rules: RedactRule[]): string {
 
 /** 递归脱敏任意值；key 命中规则的字段整体替换，value 命中规则的字符串局部替换。 */
 export function redact(value: unknown, rules: RedactRule[] = DEFAULT_REDACT_RULES): unknown {
-  if (typeof value === 'string') return redactString(value, rules);
-  if (Array.isArray(value)) return value.map((v) => redact(v, rules));
-  if (value && typeof value === 'object') {
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value)) {
-      const keyHit = rules.some((r) => r.key && r.key.test(k));
-      if (keyHit) {
-        out[k] = rules.find((r) => r.key && r.key.test(k))?.replacement ?? '[REDACTED]';
-      } else {
-        out[k] = redact(v, rules);
-      }
+  // 环检测：WeakSet 记录当前递归路径上的对象，遇到环返回占位符而不是继续递归；
+  // MAX_DEPTH 兜底超深嵌套。两者都避免栈溢出把脱敏中间件本身变成 DoS 入口。
+  const seen = new WeakSet<object>();
+  const MAX_DEPTH = 64;
+  const walk = (v: unknown, depth: number): unknown => {
+    if (typeof v === 'string') return redactString(v, rules);
+    if (Array.isArray(v)) {
+      if (seen.has(v)) return '[Circular]';
+      if (depth >= MAX_DEPTH) return '[MaxDepth]';
+      seen.add(v);
+      const out = v.map((item) => walk(item, depth + 1));
+      seen.delete(v); // 只检测当前路径上的环；同一对象被多处引用时各自独立脱敏
+      return out;
     }
-    return out;
-  }
-  return value;
+    if (v && typeof v === 'object') {
+      if (seen.has(v)) return '[Circular]';
+      if (depth >= MAX_DEPTH) return '[MaxDepth]';
+      seen.add(v);
+      const out: Record<string, unknown> = {};
+      for (const [k, item] of Object.entries(v)) {
+        const keyHit = rules.some((r) => r.key && r.key.test(k));
+        if (keyHit) {
+          out[k] = rules.find((r) => r.key && r.key.test(k))?.replacement ?? '[REDACTED]';
+        } else {
+          out[k] = walk(item, depth + 1);
+        }
+      }
+      seen.delete(v);
+      return out;
+    }
+    return v;
+  };
+  return walk(value, 0);
 }
 
 /** 包一个 ActionExecutor / ActionLogger 风格的回调，使其落盘前自动脱敏。 */

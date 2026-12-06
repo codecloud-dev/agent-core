@@ -4,6 +4,15 @@
 
 本文件记录**显著的**用户可见变更。琐碎的排版、内部重构、CI 微调不单独列条目；完整逐笔记录请看 [提交历史](../../commits/main) 与 [Releases](../../releases)。
 
+## [未发布]
+
+### 修复
+
+- **护栏参数 NaN 静默失效**：`defaultCap` 与 `QuotaLimits` 各项数值改为 `Number.isFinite` 校验，非法配置 fail-closed 抛错，不再因 `NaN` 让熔断 / 配额闸悄悄放行；`ctx.tokens` / `ctx.step` 同样校验。
+- **`redact()` 循环引用栈溢出**：加入 WeakSet 路径环检测与最大深度兜底，环形结构返回 `[Circular]` / `[MaxDepth]` 占位符，不再无限递归。
+- **`guardExecute()` 高危动作未拦截**：函数内新增 `high` 拒绝分支，返回结构化 `blocked:true`，即使上层批准门漏拦也不会调用执行器；`mid`/`low` 契约不变。
+- **`__proto__` 绕过工具分级**：分级取值改为自有属性检查 + `low`/`mid`/`high` 白名单，原型链属性与脏值统一回退安全默认 `mid`。
+
 ## [1.3.0] - 2026-12-06
 
 ### 新增

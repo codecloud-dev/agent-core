@@ -19,7 +19,7 @@
   <a href="https://github.com/codecloud-dev/agent-core/blob/main/LICENSE"><img src="https://img.shields.io/github/license/codecloud-dev/agent-core?style=flat-square&color=37d5d3" alt="License"></a>
   <a href="https://github.com/codecloud-dev/agent-core/stargazers"><img src="https://img.shields.io/github/stars/codecloud-dev/agent-core?style=flat-square&color=ff7ac3" alt="Stars"></a>
   <a href="https://github.com/codecloud-dev/agent-core/commits/main"><img src="https://img.shields.io/github/last-commit/codecloud-dev/agent-core?style=flat-square&color=8a7bff" alt="Last commit"></a>
-  <a href="https://github.com/codecloud-dev/agent-core"><img src="https://img.shields.io/badge/tests-144_passed-3DDC84?style=flat-square" alt="tests: 144 passed"></a>
+  <a href="https://github.com/codecloud-dev/agent-core"><img src="https://img.shields.io/badge/tests-216_passed-3DDC84?style=flat-square" alt="tests: 216 passed"></a>
   <a href="https://github.com/codecloud-dev/agent-core/pulls"><img src="https://img.shields.io/badge/PRs-welcome-8a7bff?style=flat-square&logo=github&logoColor=white" alt="PRs welcome"></a>
 </p>
 
@@ -99,7 +99,7 @@ npm run build
 npm i @codecloud-dev/agent-core
 ```
 
-> Publish status: current version is `1.2.0` (`prepublishOnly` builds automatically), published on npm — just run the `npm i` above. Docs and examples track the current version.
+> Publish status: current version is `1.3.0` (`prepublishOnly` builds automatically), published on npm — just run the `npm i` above. Docs and examples track the current version.
 
 To bundle for edge runtimes (Cloudflare Workers, etc.), use esbuild/workerd (no native deps):
 
@@ -412,6 +412,8 @@ class RedisStorage implements Storage {
 | `missingPerspectives` | `(r?: ThinkReasoning) => Perspective[]` | list missing perspectives (for engine-level gating) |
 | `ReflectGate` | `class` | closed-loop gate: `afterMutation()` / `onReflect()` / `isPending` / `reset()` |
 | `isMutationTier` | `(tier) => boolean` | anything but `low` counts as a mutation (needs the reflect loop) |
+| `CircuitBreaker` | `class` | consecutive-failure breaker: `allow()` / `recordSuccess()` / `recordFailure()` / `state` / `reset()`; accepts `failureThreshold` / `cooldownMs` / `halfOpenSuccesses` / `now` |
+| `BreakerState` | `'closed' \| 'open' \| 'half-open'` | breaker state |
 
 ### 🔹 Guardrails (`guardrails`)
 
@@ -432,7 +434,7 @@ class RedisStorage implements Storage {
 
 | Export | Signature | Description |
 |--------|-----------|-------------|
-| `StateGraph` | `class` | `addNode` / `addEdge` / `addConditionalEdge` / `setEntry` / `compile`; constructor takes `reducer` / `finish` |
+| `StateGraph` | `class` | `addNode` / `addEdge` / `addConditionalEdge` / `setEntry` / `compile` / `findCycle`; constructor takes `reducer` / `finish` |
 | `CompiledGraph` | `class` | `invoke(input, opts?)` / `resume(cpId, value)` / `listCheckpoints()` / `getCheckpoint(id)` |
 | `Checkpoint` | `{ id, parentId, step, node, next, state, status, interrupt?, error?, createdAt }` | per-step snapshot, chained by `parentId` |
 | `GraphEvent` | `{ type, step, node?, ts, state?, durationMs?, payload?, error? }` | observability event delivered to observer and `events` |
@@ -469,6 +471,9 @@ class RedisStorage implements Storage {
 | Concurrency-safe daily breaker (CAS claim) | ✅ **fixed in 1.1.2** | 10 concurrent calls at cap=3 no longer break through |
 | Real benchmark script | ✅ **new in 1.1.2** | `npm run bench -- 200` |
 | OpenTelemetry-style tracing | ✅ **new in 1.2.0** | zero-dependency injectable spans, compatible with `@opentelemetry/api` |
+| Full-value redaction | ✅ **fixed in 1.2.1** | `redact()` replaces every repeated sensitive value in a string |
+| Consecutive-failure `CircuitBreaker` | ✅ **new in 1.3.0** | failure threshold / cooldown / half-open recovery, injectable clock |
+| Static cycle detection in `StateGraph` | ✅ **new in 1.3.0** | DFS reports the cycle at compile time; dynamic loops still bounded by `maxSteps` |
 | More official adapter examples (Redis / Prisma / DynamoDB) | ⏳ planned | community welcome |
 
 ---
@@ -498,15 +503,15 @@ No (fixed in 1.1.2). `guardExecute` atomically claims a slot before executing an
 ## 🧪 Tests
 
 ```bash
-npm test                    # esbuild bundle, then 5 test files — 144 assertions, all green
+npm test                    # esbuild bundle, then 6 test files — 216 assertions, all green
 npm run build               # cjs + esm + tsc declarations
 npx tsc --noEmit            # type check
 npm run bench -- 200        # real benchmark (run npm run build first)
 ```
 
-Coverage: ① action normalization; ② tool tiering; ③ daily breaker (local-date bucketing + concurrent CAS claim); ④ shadow mode; ⑤ all guardExecute branches; ⑥ ReflectGate loop; ⑦ think/reflect construction & validation; ⑧ MemoryStorage / NodeStorage round-trip; ⑨ stateful graph: routing / checkpoint chain / HITL resume / time-travel fork / observability / maxSteps / error snapshots.
+Coverage: ① action normalization; ② tool tiering; ③ daily breaker (local-date bucketing + concurrent CAS claim); ④ shadow mode; ⑤ all guardExecute branches; ⑥ ReflectGate loop; ⑦ think/reflect construction & validation; ⑧ consecutive-failure circuit breaker (threshold / cooldown / half-open); ⑨ MemoryStorage / NodeStorage round-trip; ⑩ stateful graph: routing / checkpoint chain / HITL resume / time-travel fork / observability / maxSteps / static cycle detection / error snapshots; plus observability no-op default, global injection, per-node spans, error spans, observer orthogonality and full-value redaction.
 
-Local `npm test` result: `47 + 9 + 23 + 41 + 24 = 144` passed, 0 failed (exit code 0). Benchmark `npm run bench -- 200` (node v22.13.1, range over 4 consecutive samples, fluctuates with load): 200-step graph / 202 checkpoints in 2.59–3.11 ms (~64k–77k steps/s); MemoryStorage write 0.42–0.59 ms / read 0.15–0.18 ms; NodeStorage per-key write 46.57–52.48 ms vs `autosync:false` + `flush()` batch 0.59–0.89 ms (~76–79x); guardExecute concurrent claims 1.35–2.04 ms (~98k–148k ops/s).
+Local `npm test` result: `66 + 9 + 23 + 51 + 24 + 43 = 216` passed, 0 failed (exit code 0). Benchmark `npm run bench -- 200` (node v22.13.1, range over 4 consecutive samples, fluctuates with load): 200-step graph / 202 checkpoints in 2.59–3.11 ms (~64k–77k steps/s); MemoryStorage write 0.42–0.59 ms / read 0.15–0.18 ms; NodeStorage per-key write 46.57–52.48 ms vs `autosync:false` + `flush()` batch 0.59–0.89 ms (~76–79x); guardExecute concurrent claims 1.35–2.04 ms (~98k–148k ops/s).
 
 ---
 

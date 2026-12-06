@@ -10,8 +10,8 @@
 })();</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>@mox/agent-core · 文档 / Docs</title>
-<meta name="description" content="@mox/agent-core — 元认知协议引擎 + 分级自主护栏，平台无关的通用 Agent 核心。">
+<title>@codecloud-dev/agent-core · 文档 / Docs</title>
+<meta name="description" content="@codecloud-dev/agent-core — 元认知协议引擎 + 分级自主护栏，平台无关的通用 Agent 核心。">
 <style>
   :root{
     --bg:#07080c; --panel:rgba(255,255,255,.045); --panel-2:rgba(255,255,255,.07);
@@ -131,12 +131,13 @@
 <div class="wrap">
 <header>
   <div class="logo">@</div>
-  <h1>@mox/agent-core</h1>
+  <h1>@codecloud-dev/agent-core</h1>
   <p class="tag" data-l="zh">元认知协议引擎 + 分级自主护栏 —— 平台无关的通用 Agent 核心</p>
   <p class="tag" data-l="en">Metacognition engine + tiered-autonomy guardrails — a runtime-agnostic core for AI agents</p>
   <div class="badges">
     <span class="badge"><b>0</b> <span data-l="zh">平台绑定</span><span data-l="en">platform deps</span></span>
-    <span class="badge"><b>47</b> <span data-l="zh">项测试</span><span data-l="en">tests</span></span>
+    <span class="badge"><b>216</b> <span data-l="zh">项测试</span><span data-l="en">tests</span></span>
+    <span class="badge"><b>v1.3.0</b></span>
     <span class="badge">TypeScript</span>
     <span class="badge">MIT</span>
     <span class="badge" data-l="zh">依赖注入</span><span class="badge" data-l="en">DI-based</span>
@@ -146,6 +147,8 @@
     <a href="#install"   data-l="zh">安装</a><a href="#install"   data-l="en">Install</a>
     <a href="#meta"      data-l="zh">元认知</a><a href="#meta"     data-l="en">Metacognition</a>
     <a href="#guard"     data-l="zh">护栏</a><a href="#guard"     data-l="en">Guardrails</a>
+    <a href="#graph"     data-l="zh">图引擎</a><a href="#graph"   data-l="en">State graph</a>
+    <a href="#telemetry" data-l="zh">可观测</a><a href="#telemetry" data-l="en">Telemetry</a>
     <a href="#runtime"   data-l="zh">运行时</a><a href="#runtime"  data-l="en">Runtime</a>
     <a href="#links"     data-l="zh">链接</a><a href="#links"     data-l="en">Links</a>
   </nav>
@@ -154,8 +157,8 @@
 <!-- ============ 为什么 ============ -->
 <section id="why">
   <h2><span data-l="zh">这是什么</span><span data-l="en">What is this</span></h2>
-  <p data-l="zh">一个把「会思考的 Agent」里<b>真正难复用</b>的那部分抽出来的核心库：<strong>元认知协议</strong>（think / reflect 闭环）与<strong>分级自主护栏</strong>（工具分级、单日熔断、影子模式）。它不是 prompt 模板，而是<strong>可测试的架构</strong>——平台无关、依赖注入、47 项测试覆盖。运维、研发、数据分析、内容生产……任何需要「会思考 + 可控自治」的 Agent 都能用。</p>
-  <p data-l="en">The reusable core of a "thinking" AI agent: a <strong>metacognition protocol</strong> (think / reflect loop) and <strong>tiered-autonomy guardrails</strong> (tool tiers, daily circuit-breaker, shadow mode). Not a prompt template — a <strong>testable architecture</strong>: runtime-agnostic, dependency-injected, covered by 47 tests. For any agent that needs to think and act with controlled autonomy.</p>
+  <p data-l="zh">一个把「会思考的 Agent」里<b>真正难复用</b>的那部分抽出来的核心库：<strong>元认知协议</strong>（think / reflect 闭环）与<strong>分级自主护栏</strong>（工具分级、单日熔断、影子模式）。它不是 prompt 模板，而是<strong>可测试的架构</strong>——平台无关、依赖注入、216 项测试覆盖。运维、研发、数据分析、内容生产……任何需要「会思考 + 可控自治」的 Agent 都能用。</p>
+  <p data-l="en">The reusable core of a "thinking" AI agent: a <strong>metacognition protocol</strong> (think / reflect loop) and <strong>tiered-autonomy guardrails</strong> (tool tiers, daily circuit-breaker, shadow mode). Not a prompt template — a <strong>testable architecture</strong>: runtime-agnostic, dependency-injected, covered by 216 tests. For any agent that needs to think and act with controlled autonomy.</p>
 
   <div class="grid">
     <div class="card">
@@ -173,6 +176,16 @@
       <p data-l="zh">先"只模拟不执行"地跑中危动作，攒够信心再放开——把风险关在门外</p>
       <p data-l="en">Dry-run mid-tier actions first, gain confidence, then open the gate</p>
     </div>
+    <div class="card">
+      <h4 data-l="zh">有状态图</h4><h4 data-l="en">State graph</h4>
+      <p data-l="zh">checkpoint / HITL / time-travel；构图期检测静态环，动态循环由 maxSteps 兜底</p>
+      <p data-l="en">Checkpoints, HITL and time-travel; static cycles rejected at compile time, dynamic loops bounded by maxSteps</p>
+    </div>
+    <div class="card">
+      <h4 data-l="zh">可观测性</h4><h4 data-l="en">Observability</h4>
+      <p data-l="zh">零依赖注入式 span，形状对齐 OpenTelemetry；不接 SDK 也能跑</p>
+      <p data-l="en">Zero-dependency injectable spans shaped like OpenTelemetry; runs without an SDK</p>
+    </div>
   </div>
 </section>
 
@@ -180,10 +193,10 @@
 <section id="install">
   <h2><span data-l="zh">安装</span><span data-l="en">Install</span></h2>
   <div class="install">
-    <code id="inst-cmd">npm install @mox/agent-core</code>
+    <code id="inst-cmd">npm install @codecloud-dev/agent-core</code>
     <button data-copy="#inst-cmd" id="copy-btn">复制 Copy</button>
   </div>
-  <pre><code>import { normalizeActions, guardExecute, ReflectGate } from '@mox/agent-core';</code></pre>
+  <pre><code>import { normalizeActions, guardExecute, ReflectGate } from '@codecloud-dev/agent-core';</code></pre>
 </section>
 
 <!-- ============ 元认知 ============ -->
@@ -196,7 +209,7 @@
   <h3 data-l="en">Action normalization (robust parsing)</h3>
   <p data-l="zh">模型常常不守协议，一次吐一个 JSON <b>数组</b>。若只按单对象解析，后面的 <code>call</code> 会被静默吞掉——这正是"只思考不干活"的根因。<code>normalizeActions</code> 把单对象 / 数组 / 带 markdown 包裹的输出统一归一化成动作数组，逐个执行，一个不丢。</p>
   <p data-l="en">Models often batch actions into a single JSON <b>array</b>. Naive single-object parsing silently drops the trailing <code>call</code> — the classic "thinks but never acts" bug. <code>normalizeActions</code> folds single objects, arrays, and markdown-fenced output into one action array, executed item by item.</p>
-  <pre><code>import { normalizeActions } from '@mox/agent-core';
+  <pre><code>import { normalizeActions } from '@codecloud-dev/agent-core';
 
 normalizeActions({ action: 'think', reasoning: { goal: '…' } });
 // → [{ action: 'think', … }]
@@ -233,6 +246,18 @@ if (action.action === 'answer' &amp;&amp; gate.isPending) {
       <tr><td><code>成本</code></td><td>Cost</td><td data-l="zh">重试/资源消耗</td><td data-l="en">Retries, resource spend</td></tr>
     </tbody>
   </table>
+
+  <h3 data-l="zh">连续失败断路器</h3>
+  <h3 data-l="en">Consecutive-failure circuit breaker</h3>
+  <p data-l="zh">同一动作连续失败达到阈值后熔断并进入冷却；冷却结束后转入半开态做探测，探测成功才恢复闭合。时钟可注入，纯内存零依赖。</p>
+  <p data-l="en">After consecutive failures reach a threshold, the breaker opens and cools down; a half-open probe decides when to close again. The clock is injectable and no dependency is required.</p>
+  <pre><code>import { CircuitBreaker } from '@codecloud-dev/agent-core';
+
+const cb = new CircuitBreaker({ failureThreshold: 3, cooldownMs: 60_000 });
+if (cb.allow()) {
+  try { await act(); cb.recordSuccess(); }
+  catch (e) { cb.recordFailure(); }
+}</code></pre>
 </section>
 
 <!-- ============ 护栏 ============ -->
@@ -252,7 +277,7 @@ if (action.action === 'answer' &amp;&amp; gate.isPending) {
 
   <h3 data-l="zh">统一执行入口</h3>
   <h3 data-l="en">One guarded entry point</h3>
-  <pre><code>import { guardExecute, defaultToolTier } from '@mox/agent-core';
+  <pre><code>import { guardExecute, defaultToolTier } from '@codecloud-dev/agent-core';
 
 const deps = {
   storage,                                   // 任意 KV（注入）
@@ -266,6 +291,36 @@ const r = await guardExecute(deps, 'disable_channel', { id: 5 });
 // r.ok / r.simulated / r.blocked / r.summary / r.data</code></pre>
   <p data-l="zh"><code>guardExecute</code> 依次做：查单日熔断 → 判影子模式（仅模拟、不执行）→ 真正执行 → 中危以上计入额度。所有决策都返回结构化结果，可直接推给前端渲染。</p>
   <p data-l="en"><code>guardExecute</code> runs: check daily breaker → honor shadow mode (simulate only) → execute → count budget for mid+. Every decision returns a structured result you can stream to a UI.</p>
+</section>
+
+<!-- ============ 有状态图 ============ -->
+<section id="graph">
+  <h2><span data-l="zh">有状态图</span><span data-l="en">State graph</span></h2>
+  <p data-l="zh"><code>StateGraph</code> 提供声明式构图、reducer、条件路由与 checkpoint。每一步落盘，可中断后恢复、回退到历史节点分叉。构图期用 DFS 检测无条件静态边构成的环并报错；运行时才确定的循环由 <code>maxSteps</code> 兜底。</p>
+  <p data-l="en"><code>StateGraph</code> offers declarative composition, reducers, conditional routing and checkpoints. Each step is persisted, so runs can resume after an interrupt or fork from a historical node. A DFS pass rejects static cycles at compile time; dynamic loops are bounded by <code>maxSteps</code>.</p>
+  <pre><code>import { StateGraph } from '@codecloud-dev/agent-core';
+
+const graph = new StateGraph()
+  .addNode('draft', (s) => ({ text: 'draft' }))
+  .addNode('review', (s) => ({ ok: true }))
+  .addEdge('draft', 'review')
+  .addEdge('review', '__end__')
+  .setEntry('draft');
+
+const run = await graph.compile().invoke({});
+// run.status / run.state / run.checkpointId / run.events</code></pre>
+</section>
+
+<!-- ============ 可观测 ============ -->
+<section id="telemetry">
+  <h2><span data-l="zh">可观测性</span><span data-l="en">Observability</span></h2>
+  <p data-l="zh">核心只定义注入式 <code>Telemetry / Tracer / Span</code> 接口与默认 no-op 实现，形状对齐 OpenTelemetry。图执行自动产生根跨度与每节点子跨度；是否接 OTel SDK 由接入方决定，核心不引入任何硬依赖。</p>
+  <p data-l="en">The core only defines injectable <code>Telemetry / Tracer / Span</code> interfaces and a default no-op implementation, shaped like OpenTelemetry. Graph execution emits a root span plus per-node spans; connecting an OTel SDK is up to the caller, with no hard dependency added.</p>
+  <pre><code>import { noopTracer } from '@codecloud-dev/agent-core';
+
+// 传入你的 SDK tracer 即可；未提供时全部 no-op，观测失败不影响图执行。
+const telemetry = { tracer: () => myOtelTracer ?? noopTracer };
+await graph.compile({ telemetry }).invoke({});</code></pre>
 </section>
 
 <!-- ============ 运行时 ============ -->
@@ -286,7 +341,7 @@ const r = await guardExecute(deps, 'disable_channel', { id: 5 });
   <h3 data-l="en">Cloudflare D1 adapter</h3>
   <p data-l="zh">自带一个 D1 实现，表名/列名在构造时传入（核心不硬编码任何业务 schema）：</p>
   <p data-l="en">A D1 implementation ships in the box; table/column names are passed at construction (the core hardcodes no business schema):</p>
-  <pre><code>import { D1Storage } from '@mox/agent-core';
+  <pre><code>import { D1Storage } from '@codecloud-dev/agent-core';
 
 const storage = new D1Storage(env.DB, { table: 'agent_kv' });
 // 期望表结构：CREATE TABLE agent_kv (key TEXT PRIMARY KEY, value TEXT);</code></pre>
@@ -300,13 +355,16 @@ const storage = new D1Storage(env.DB, { table: 'agent_kv' });
   <div class="links">
     <a href="https://mox-site.pages.dev/go?r=agent-core" target="_blank" rel="noopener">GitHub</a>
     <a href="https://mox-site.pages.dev/go?r=agent-core&p=issues" target="_blank" rel="noopener">Issues</a>
-    <a href="https://www.npmjs.com/package/@mox/agent-core" target="_blank" rel="noopener">npm</a>
+    <a href="https://www.npmjs.com/package/@codecloud-dev/agent-core" target="_blank" rel="noopener">npm</a>
+    <a href="https://github.com/codecloud-dev/agent-core/blob/main/CHANGELOG.md" target="_blank" rel="noopener">CHANGELOG</a>
+    <a href="https://github.com/codecloud-dev/agent-core/blob/main/README.md" target="_blank" rel="noopener">README</a>
+    <a href="https://github.com/codecloud-dev/agent-core/blob/main/README.en.md" target="_blank" rel="noopener">README (EN)</a>
   </div>
 </section>
 
 <footer>
-  <p data-l="zh">@mox/agent-core · MIT 许可证 · <a href="https://mox-site.pages.dev/go?r=agent-core">GitHub</a></p>
-  <p data-l="en">@mox/agent-core · MIT License · <a href="https://mox-site.pages.dev/go?r=agent-core">GitHub</a></p>
+  <p data-l="zh">@codecloud-dev/agent-core · MIT 许可证 · <a href="https://mox-site.pages.dev/go?r=agent-core">GitHub</a></p>
+  <p data-l="en">@codecloud-dev/agent-core · MIT License · <a href="https://mox-site.pages.dev/go?r=agent-core">GitHub</a></p>
 </footer>
 </div>
 

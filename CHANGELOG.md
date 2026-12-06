@@ -4,6 +4,21 @@
 
 本文件记录**显著的**用户可见变更。琐碎的排版、内部重构、CI 微调不单独列条目；完整逐笔记录请看 [提交历史](../../commits/main) 与 [Releases](../../releases)。
 
+## [1.3.0] - 2026-12-06
+
+### 新增
+
+- **连续失败断路器**：新增 `CircuitBreaker`，支持失败阈值、熔断冷却与半开恢复，状态为 `closed / open / half-open`。时钟可注入，纯内存、零依赖。
+- **StateGraph 静态环检测**：构图期用 DFS 检测无条件边构成的环并报出环路径，避免必然死循环的图进入执行；条件路由形成的动态循环仍由 `maxSteps` 兜底。
+
+### 变更
+
+- 文档版本同步至 `1.3.0`：README / README.en / 文档索引的发布状态、测试数与能力表与实测一致。
+
+### 核验
+
+- `redact()` 全量替换、零依赖注入式 Telemetry、OIDC provenance 发布配置均回归通过。
+
 ## [1.2.1] - 2026-12-03
 
 ### 修复
@@ -22,7 +37,7 @@
 
 ### 变更
 
-- 发布工作流改用 CI 凭据认证并保留 OIDC provenance；包功能无变化。
+- 发布工作流用 `id-token: write` + `npm publish --provenance --access public` 签发 OIDC provenance；仅发布链路变更，包功能无变化。
 
 ## [1.1.3] - 2026-11-21
 

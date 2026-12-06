@@ -141,6 +141,50 @@ const today = '2026-10-03';
   eq('confidence 夹紧到 1', refl.confidence, 1);
   ok('isReflect 识别', m.isReflect(refl));
 
+  console.log('\n[10] CircuitBreaker —— 失败阈值 / 冷却 / 半开恢复');
+  {
+    let now = 0;
+    const cb = new m.CircuitBreaker({ failureThreshold: 3, cooldownMs: 100, halfOpenSuccesses: 2, now: () => now });
+    eq('初始 closed', cb.state, 'closed');
+    ok('初始允许', cb.allow());
+    cb.recordFailure(); cb.recordFailure();
+    eq('未达阈值仍 closed', cb.state, 'closed');
+    cb.recordFailure();
+    eq('达到阈值 → open', cb.state, 'open');
+    eq('open 拒绝', cb.allow(), false);
+    cb.recordFailure();
+    now = 99;
+    eq('冷却未满仍 open', cb.state, 'open');
+    now = 100;
+    eq('冷却结束 → half-open', cb.state, 'half-open');
+    ok('half-open 允许探测', cb.allow());
+    cb.recordSuccess();
+    eq('半开 1 次成功仍 half-open（需2次）', cb.state, 'half-open');
+    cb.recordSuccess();
+    eq('半开 2 次成功 → closed', cb.state, 'closed');
+    ok('恢复后允许', cb.allow());
+    // 闭合态成功会清零连续失败计数
+    cb.recordFailure(); cb.recordSuccess(); cb.recordFailure(); cb.recordFailure();
+    eq('成功清零失败计数，未误熔断', cb.state, 'closed');
+    // 半开态探测失败立即重新熔断，并重新计时冷却
+    cb.recordFailure(); cb.recordFailure(); cb.recordFailure();
+    eq('再次熔断', cb.state, 'open');
+    now += 100;
+    eq('再次进入半开', cb.state, 'half-open');
+    cb.recordFailure();
+    eq('半开探测失败 → 重新 open', cb.state, 'open');
+    now += 99;
+    eq('重新计时：冷却未满', cb.state, 'open');
+    now += 1;
+    eq('重新计时：冷却结束 → half-open', cb.state, 'half-open');
+    cb.reset();
+    eq('reset 回到 closed', cb.state, 'closed');
+    // 自定义阈值 = 1
+    const cb2 = new m.CircuitBreaker({ failureThreshold: 1, cooldownMs: 10, now: () => now });
+    cb2.recordFailure();
+    eq('阈值1：一次失败即 open', cb2.state, 'open');
+  }
+
   console.log(`\n结果：${pass} 通过 / ${fail} 失败`);
   process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error('测试异常：', e); process.exit(1); });

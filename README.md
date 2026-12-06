@@ -19,7 +19,7 @@
   <a href="https://github.com/codecloud-dev/agent-core/blob/main/LICENSE"><img src="https://img.shields.io/github/license/codecloud-dev/agent-core?style=flat-square&color=37d5d3" alt="License"></a>
   <a href="https://github.com/codecloud-dev/agent-core/stargazers"><img src="https://img.shields.io/github/stars/codecloud-dev/agent-core?style=flat-square&color=ff7ac3" alt="Stars"></a>
   <a href="https://github.com/codecloud-dev/agent-core/commits/main"><img src="https://img.shields.io/github/last-commit/codecloud-dev/agent-core?style=flat-square&color=8a7bff" alt="Last commit"></a>
-  <a href="https://github.com/codecloud-dev/agent-core"><img src="https://img.shields.io/badge/tests-116_passed-3DDC84?style=flat-square" alt="tests: 116 passed"></a>
+  <a href="https://github.com/codecloud-dev/agent-core"><img src="https://img.shields.io/badge/tests-216_passed-3DDC84?style=flat-square" alt="tests: 216 passed"></a>
   <a href="https://github.com/codecloud-dev/agent-core/pulls"><img src="https://img.shields.io/badge/PRs-welcome-8a7bff?style=flat-square&logo=github&logoColor=white" alt="PRs welcome"></a>
 </p>
 
@@ -102,7 +102,7 @@ npm run build
 npm i @codecloud-dev/agent-core
 ```
 
-> 发布状态：当前版本 `1.2.0`（`prepublishOnly` 会自动构建），已发布到 npm，直接 `npm i` 即可安装。文档站与示例均按当前版本编写。
+> 发布状态：当前版本 `1.3.0`（`prepublishOnly` 会自动构建），已发布到 npm，直接 `npm i` 即可安装。文档站与示例均按当前版本编写。
 
 需要打包到边缘运行时（Cloudflare Workers 等）时，用 esbuild/workerd 打包即可（无原生依赖）：
 
@@ -438,6 +438,8 @@ class RedisStorage implements Storage {
 | `missingPerspectives` | `(r?: ThinkReasoning) => Perspective[]` | 检出缺失的视角（用于引擎级把关） |
 | `ReflectGate` | `class` | 闭环门：`afterMutation()` / `onReflect()` / `isPending` / `reset()` |
 | `isMutationTier` | `(tier) => boolean` | `low` 之外都算变更（需反思闭环） |
+| `CircuitBreaker` | `class` | 连续失败熔断：`allow()` / `recordSuccess()` / `recordFailure()` / `state` / `reset()`；构造可传 `failureThreshold` / `cooldownMs` / `halfOpenSuccesses` / `now` |
+| `BreakerState` | `'closed' \| 'open' \| 'half-open'` | 断路器状态 |
 
 ### 🔹 护栏（`guardrails`）
 
@@ -458,7 +460,7 @@ class RedisStorage implements Storage {
 
 | 导出 | 签名 | 说明 |
 |------|------|------|
-| `StateGraph` | `class` | `addNode` / `addEdge` / `addConditionalEdge` / `setEntry` / `compile`；构造可传 `reducer` / `finish` |
+| `StateGraph` | `class` | `addNode` / `addEdge` / `addConditionalEdge` / `setEntry` / `compile` / `findCycle`；构造可传 `reducer` / `finish` |
 | `CompiledGraph` | `class` | `invoke(input, opts?)` / `resume(cpId, value)` / `listCheckpoints()` / `getCheckpoint(id)` |
 | `Checkpoint` | `{ id, parentId, step, node, next, state, status, interrupt?, error?, createdAt }` | 每步快照，`parentId` 成链 |
 | `GraphEvent` | `{ type, step, node?, ts, state?, durationMs?, payload?, error? }` | observer / 结果 `events` 的可观测事件 |
@@ -495,6 +497,9 @@ class RedisStorage implements Storage {
 | 并发安全的单日熔断（CAS 占位） | ✅ **1.1.2 修复** | 10 并发 / cap=3 不再被击穿 |
 | 真实基准脚本 | ✅ **1.1.2 新增** | `npm run bench -- 200` |
 | OpenTelemetry 风格追踪 | ✅ **1.2.0 新增** | 零依赖注入式 span，兼容 `@opentelemetry/api` |
+| 脱敏全量替换 | ✅ **1.2.1 修复** | `redact()` 同一字符串内重复敏感值全部脱敏 |
+| 连续失败断路器 `CircuitBreaker` | ✅ **1.3.0 新增** | 失败阈值 / 冷却 / 半开恢复，时钟可注入 |
+| StateGraph 静态环检测 | ✅ **1.3.0 新增** | 构图期 DFS 报出环路径；动态循环仍由 `maxSteps` 兜底 |
 | 更多官方适配器示例（Redis / Prisma / DynamoDB） | ⏳ 规划中 | 欢迎社区贡献 |
 
 ---
@@ -524,15 +529,15 @@ class RedisStorage implements Storage {
 ## 🧪 测试
 
 ```bash
-npm test                    # esbuild 打包后跑 5 个测试文件，共 144 例全绿
+npm test                    # esbuild 打包后跑 6 个测试文件，共 216 例全绿
 npm run build               # cjs + esm + tsc 声明产出
 npx tsc --noEmit            # 类型检查
 npm run bench -- 200        # 真实基准（先 npm run build）
 ```
 
-覆盖：动作归一化、工具分级、单日熔断（含本地日期分桶与 CAS 防击穿）、影子模式、guardExecute 全分支、ReflectGate 闭环、think/reflect 构造校验、MemoryStorage / NodeStorage 往返、有状态图（路由 / checkpoint 链 / HITL 中断恢复 / time-travel 分叉 / 可观测 / maxSteps / 错误快照），以及可观测层的 no-op 默认、全局注入、每节点 span、错误 span 与 observer 正交。
+覆盖：动作归一化、工具分级、单日熔断（含本地日期分桶与 CAS 防击穿）、影子模式、guardExecute 全分支、ReflectGate 闭环、think/reflect 构造校验、连续失败断路器（阈值/冷却/半开恢复）、MemoryStorage / NodeStorage 往返、有状态图（路由 / checkpoint 链 / HITL 中断恢复 / time-travel 分叉 / 可观测 / maxSteps / 静态环检测 / 错误快照），以及可观测层的 no-op 默认、全局注入、每节点 span、错误 span 与 observer 正交、脱敏全量替换。
 
-`npm test` 本机实测：47 + 9 + 23 + 41 + 24 = 144 通过、0 失败，退出码 0。基准 `npm run bench -- 200`（node v22.13.1，连续 4 次采样区间，随机器负载波动）：状态图 200 步 / 202 checkpoint 2.59–3.11 ms（约 6.4–7.7 万 steps/s）；MemoryStorage 写 0.42–0.59 ms / 读 0.15–0.18 ms；NodeStorage 逐条写 46.57–52.48 ms，`autosync:false` + `flush()` 批量写 0.59–0.89 ms（约 76–79 倍）；guardExecute 并发占位 1.35–2.04 ms（约 9.8–14.8 万 ops/s）。
+`npm test` 本机实测：66 + 9 + 23 + 51 + 24 + 43 = 216 通过、0 失败，退出码 0。基准 `npm run bench -- 200`（node v22.13.1，连续 4 次采样区间，随机器负载波动）：状态图 200 步 / 202 checkpoint 2.59–3.11 ms（约 6.4–7.7 万 steps/s）；MemoryStorage 写 0.42–0.59 ms / 读 0.15–0.18 ms；NodeStorage 逐条写 46.57–52.48 ms，`autosync:false` + `flush()` 批量写 0.59–0.89 ms（约 76–79 倍）；guardExecute 并发占位 1.35–2.04 ms（约 9.8–14.8 万 ops/s）。
 
 ---
 

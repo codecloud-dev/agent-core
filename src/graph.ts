@@ -160,7 +160,54 @@ export class StateGraph<S = any> {
     if (invalidTargets.length) {
       throw new Error(`StateGraph: 构图非法：${invalidTargets.join('；')}`);
     }
+    // 无条件静态边成环意味着必然死循环，构图期直接挡住。
+    // 条件路由的目标运行时才确定，无法静态判定，动态循环仍由 maxSteps 兜底。
+    const cycle = this.findCycle();
+    if (cycle) {
+      throw new Error(
+        `StateGraph: 检测到静态环 ${cycle.join(' -> ')}；无条件边成环会死循环，动态循环请用条件路由并设 maxSteps`,
+      );
+    }
     return new CompiledGraph(this, opts);
+  }
+
+  /**
+   * DFS 检测静态边构成的环，返回一条环路径（首尾为同一节点），无环返回 null。
+   * 只走已注册节点与固定边；终止哨兵和运行时路由不在静态分析范围内。
+   */
+  findCycle(): string[] | null {
+    const WHITE = 0, GRAY = 1, BLACK = 2;
+    const color = new Map<string, number>();
+    for (const name of this.nodes.keys()) color.set(name, WHITE);
+    const stack: string[] = [];
+
+    const visit = (name: string): string[] | null => {
+      color.set(name, GRAY);
+      stack.push(name);
+      for (const to of this.edges.get(name) ?? []) {
+        if (to === this.finish || !this.nodes.has(to)) continue;
+        const c = color.get(to) ?? WHITE;
+        if (c === GRAY) {
+          const i = stack.indexOf(to);
+          return [...stack.slice(i), to];
+        }
+        if (c === WHITE) {
+          const found = visit(to);
+          if (found) return found;
+        }
+      }
+      stack.pop();
+      color.set(name, BLACK);
+      return null;
+    };
+
+    for (const name of this.nodes.keys()) {
+      if ((color.get(name) ?? WHITE) === WHITE) {
+        const found = visit(name);
+        if (found) return found;
+      }
+    }
+    return null;
   }
 
   // 供 CompiledGraph 内部使用

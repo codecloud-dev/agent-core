@@ -90,3 +90,89 @@ export class ReflectGate {
 export function isMutationTier(tier: 'low' | 'mid' | 'high'): boolean {
   return tier !== 'low';
 }
+
+// ============ 断路器：连续失败熔断 + 冷却 + 半开恢复 ============
+// 与「单日变更额度」正交：这里只盯连续失败，防止 Agent 对反复失败的动作无脑重试。
+// 状态机 closed → open → half-open → closed；纯内存、时钟可注入，不依赖任何平台。
+
+export type BreakerState = 'closed' | 'open' | 'half-open';
+
+export interface CircuitBreakerOptions {
+  /** 连续失败多少次后熔断，默认 3 */
+  failureThreshold?: number;
+  /** 熔断冷却时长（毫秒），默认 60000 */
+  cooldownMs?: number;
+  /** 半开态需连续成功多少次才恢复闭合，默认 1 */
+  halfOpenSuccesses?: number;
+  /** 可注入的时间源（毫秒时间戳），用于测试或自定义时钟 */
+  now?: () => number;
+}
+
+export class CircuitBreaker {
+  private readonly failureThreshold: number;
+  private readonly cooldownMs: number;
+  private readonly halfOpenSuccesses: number;
+  private readonly now: () => number;
+  private current: BreakerState = 'closed';
+  private consecutiveFailures = 0;
+  private consecutiveSuccesses = 0;
+  private openedAt = 0;
+
+  constructor(opts: CircuitBreakerOptions = {}) {
+    this.failureThreshold = Math.max(1, Math.floor(opts.failureThreshold ?? 3));
+    this.cooldownMs = Math.max(0, opts.cooldownMs ?? 60_000);
+    this.halfOpenSuccesses = Math.max(1, Math.floor(opts.halfOpenSuccesses ?? 1));
+    this.now = opts.now ?? (() => Date.now());
+  }
+
+  /** 当前状态；读取时会按需推进冷却结束的 open → half-open。 */
+  get state(): BreakerState {
+    this.refresh();
+    return this.current;
+  }
+
+  /** 是否允许一次新尝试。 */
+  allow(): boolean {
+    this.refresh();
+    return this.current !== 'open';
+  }
+
+  recordSuccess(): void {
+    if (this.current === 'open') return;
+    this.consecutiveFailures = 0;
+    if (this.current === 'half-open') {
+      this.consecutiveSuccesses += 1;
+      if (this.consecutiveSuccesses >= this.halfOpenSuccesses) {
+        this.current = 'closed';
+        this.consecutiveSuccesses = 0;
+      }
+    }
+  }
+
+  recordFailure(): void {
+    if (this.current === 'open') return;
+    this.consecutiveSuccesses = 0;
+    this.consecutiveFailures += 1;
+    // 半开态的一次探测失败即重新熔断；闭合态按累计的连续失败数判定。
+    if (this.current === 'half-open' || this.consecutiveFailures >= this.failureThreshold) {
+      this.current = 'open';
+      this.openedAt = this.now();
+      this.consecutiveSuccesses = 0;
+    }
+  }
+
+  reset(): void {
+    this.current = 'closed';
+    this.consecutiveFailures = 0;
+    this.consecutiveSuccesses = 0;
+    this.openedAt = 0;
+  }
+
+  private refresh(): void {
+    if (this.current === 'open' && this.now() - this.openedAt >= this.cooldownMs) {
+      this.current = 'half-open';
+      this.consecutiveFailures = 0;
+      this.consecutiveSuccesses = 0;
+    }
+  }
+}

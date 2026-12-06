@@ -131,10 +131,13 @@ function eq(name, a, b) { ok(name + ' (=' + JSON.stringify(b) + ')', a === b, 'g
     ok('observer 也收到事件（抛错前）', observed.includes('start'));
   }
 
-  console.log('\n[G7] maxSteps 防自激循环');
+  console.log('\n[G7] maxSteps 防自激循环（动态路由）');
   {
     const g = new m.StateGraph();
-    g.addNode('loop', () => ({})).addEdge('loop', 'loop').setEntry('loop');
+    // 静态自环已在 compile 期被环检测拦截；这里用条件路由模拟运行时才确定的循环。
+    g.addNode('loop', () => ({}))
+      .addConditionalEdge('loop', () => 'loop')
+      .setEntry('loop');
     const cg = g.compile({ checkpointPrefix: 'test:g7:', maxSteps: 3 });
     const run = await cg.invoke({});
     eq('status=error', run.status, 'error');
@@ -189,6 +192,40 @@ function eq(name, a, b) { ok(name + ' (=' + JSON.stringify(b) + ')', a === b, 'g
     const g3 = new m.StateGraph();
     g3.addNode('a', () => ({})).addEdge('a', '__end__').setEntry('a');
     ok('合法图仍可 compile', !!g3.compile());
+  }
+
+  console.log('\n[G11] 静态环检测：构图期 DFS 报出环路径');
+  {
+    const self = new m.StateGraph();
+    self.addNode('a', () => ({})).addEdge('a', 'a').setEntry('a');
+    eq('自环 findCycle 返回路径', self.findCycle().join('->'), 'a->a');
+    let msg = '';
+    try { self.compile(); } catch (e) { msg = e.message; }
+    ok('compile 对自环抛错', /检测到静态环/.test(msg), msg || '未抛错');
+    ok('错误含节点名', /a -> a/.test(msg), msg);
+
+    const two = new m.StateGraph();
+    two.addNode('a', () => ({})).addNode('b', () => ({})).addNode('c', () => ({}))
+      .addEdge('a', 'b').addEdge('b', 'c').addEdge('c', 'a').setEntry('a');
+    const cyc = two.findCycle();
+    ok('多节点环返回完整路径首尾相同', !!cyc && cyc[0] === cyc[cyc.length - 1] && cyc.length === 4, JSON.stringify(cyc));
+    let msg2 = '';
+    try { two.compile(); } catch (e) { msg2 = e.message; }
+    ok('多节点环 compile 抛错', /检测到静态环/.test(msg2), msg2 || '未抛错');
+
+    const dag = new m.StateGraph();
+    dag.addNode('a', () => ({})).addNode('b', () => ({})).addNode('c', () => ({})).addNode('d', () => ({}))
+      .addEdge('a', 'b').addEdge('a', 'c').addEdge('b', 'd').addEdge('c', 'd')
+      .addEdge('d', '__end__').setEntry('a');
+    eq('DAG（汇聚共享节点）无环', dag.findCycle(), null);
+    ok('合法 DAG 仍可 compile', !!dag.compile());
+    const run = await dag.compile({ checkpointPrefix: 'test:g11:' }).invoke({});
+    eq('DAG 可正常执行', run.status, 'done');
+
+    const cond = new m.StateGraph();
+    cond.addNode('a', () => ({})).addConditionalEdge('a', () => 'a').setEntry('a');
+    eq('条件路由循环不被静态判环', cond.findCycle(), null);
+    ok('条件路由图可 compile（由 maxSteps 兜底）', !!cond.compile());
   }
 
   console.log(`\n结果：${pass} 通过 / ${fail} 失败`);

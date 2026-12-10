@@ -4,7 +4,11 @@
 
 本文件记录**显著的**用户可见变更。琐碎的排版、内部重构、CI 微调不单独列条目；完整逐笔记录请看 [提交历史](../../commits/main) 与 [Releases](../../releases)。
 
-## [未发布]
+## [1.3.1] - 2026-12-10
+
+### 新增
+
+- **可替换服务插槽 `ServiceSlots`**：对齐 moxsh-terminal 的 MFP Bundle 模型。官方实现通过 `registerDefault()` 作为默认 bundle 进入同一插槽表，第三方用 `provide()` 覆盖目标插槽，`revoke(owner)` 按后入先出恢复；`resolve()` / `ownerOf()` 供上层只认插槽 key。`market.official` 是唯一不可替换信任锚，`kernel.*` 不保留。新增零框架回归测试覆盖默认替换、多重覆盖逆序恢复与信任锚拒绝。
 
 ### 修复
 

@@ -102,7 +102,7 @@ npm run build
 npm i @codecloud-dev/agent-core
 ```
 
-> 发布状态：当前版本 `1.3.0`（`prepublishOnly` 会自动构建），已发布到 npm，直接 `npm i` 即可安装。文档站与示例均按当前版本编写。
+> 发布状态：当前版本 `1.3.1`（`prepublishOnly` 会自动构建），已发布到 npm，直接 `npm i` 即可安装。文档站与示例均按当前版本编写。
 
 需要打包到边缘运行时（Cloudflare Workers 等）时，用 esbuild/workerd 打包即可（无原生依赖）：
 
@@ -500,6 +500,7 @@ class RedisStorage implements Storage {
 | 脱敏全量替换 | ✅ **1.2.1 修复** | `redact()` 同一字符串内重复敏感值全部脱敏 |
 | 连续失败断路器 `CircuitBreaker` | ✅ **1.3.0 新增** | 失败阈值 / 冷却 / 半开恢复，时钟可注入 |
 | StateGraph 静态环检测 | ✅ **1.3.0 新增** | 构图期 DFS 报出环路径；动态循环仍由 `maxSteps` 兜底 |
+| 可替换服务插槽 `ServiceSlots` | ✅ **1.3.1 新增** | 官方默认 bundle 可被覆盖并逆序恢复，市场信任锚不可替换 |
 | 更多官方适配器示例（Redis / Prisma / DynamoDB） | ⏳ 规划中 | 欢迎社区贡献 |
 
 ---

@@ -18,3 +18,4 @@ node tests/graph.test.cjs
 node tests/telemetry.test.cjs
 node tests/extensions.test.cjs
 node tests/security.test.cjs
+node tests/plugin-slots.test.cjs

@@ -19,3 +19,4 @@ node tests/telemetry.test.cjs
 node tests/extensions.test.cjs
 node tests/security.test.cjs
 node tests/plugin-slots.test.cjs
+node tests/durable-run.test.cjs

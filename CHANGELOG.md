@@ -4,6 +4,16 @@
 
 本文件记录**显著的**用户可见变更。琐碎的排版、内部重构、CI 微调不单独列条目；完整逐笔记录请看 [提交历史](../../commits/main) 与 [Releases](../../releases)。
 
+## [1.3.2] - 2026-12-11
+
+### 新增
+
+- **Durable Run Core**：新增 `DurableRunLog` / `MemorySink`，以 append-only 事件流记录 `intent → result → terminal`。崩溃恢复时按 `operation + step + attempt` 去重，已结算的工具调用不会重复执行；`serialize()` / `fromJsonl()` 支持 JSONL 落盘与重建。新增独立回归测试并接入 `npm test` 全量入口。
+
+### 调研依据
+
+- 公开 agent harness 的 2026 需求集中在 durable run、operation 级恢复、工具意图先落盘、成本预算与可观测性；本批次先落地最小可验证的 durable core，不引入运行时或存储依赖。
+
 ## [1.3.1] - 2026-12-10
 
 ### 新增

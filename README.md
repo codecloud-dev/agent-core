@@ -102,7 +102,7 @@ npm run build
 npm i @codecloud-dev/agent-core
 ```
 
-> 发布状态：当前版本 `1.3.1`（`prepublishOnly` 会自动构建），已发布到 npm，直接 `npm i` 即可安装。文档站与示例均按当前版本编写。
+> 发布状态：当前版本 `1.3.2`（`prepublishOnly` 会自动构建），已发布到 npm，直接 `npm i` 即可安装。文档站与示例均按当前版本编写。
 
 需要打包到边缘运行时（Cloudflare Workers 等）时，用 esbuild/workerd 打包即可（无原生依赖）：
 

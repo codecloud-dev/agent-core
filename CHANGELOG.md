@@ -4,6 +4,30 @@
 
 本文件记录**显著的**用户可见变更。琐碎的排版、内部重构、CI 微调不单独列条目；完整逐笔记录请看 [提交历史](../../commits/main) 与 [Releases](../../releases)。
 
+## [1.3.3] - 2026-12-18
+
+### 变更
+
+- **通用化改造正式发布**：`createCategoryPolicy()` / `getTierByCategory()` 按 `readonly/write/destructive/network/exec` 类别分级，未知工具不再一律当中危；`defaultToolTier` 保留兼容。
+- **影子模式双档**：`observe` 保持旧语义（只拦 mid），`dryrun` 对所有非只读动作（含标记 mutation 的 low）一律模拟，对标 Terraform plan。
+- **四视角去硬编码**：`Perspective` / `ReflectVerdict` 改为 `string` + 可注入清单，默认视角仅作建议，i18n 不再被写死。
+
+### 验证
+
+- `npm test` 全量通过，扩展测试覆盖分类策略、dryrun 与自定义视角。
+
+## [1.3.3] - 2026-12-18
+
+### 新增 / 变更
+
+- **通用化改造正式发布**：把此前写死电商/运营后台场景的抽象抬到 SDK 层。`createCategoryPolicy()` 按 `readonly/write/destructive/network/exec` 工具类别分级；影子模式分 `observe`（旧语义）与 `dryrun`（所有非只读动作一律模拟，对标 Terraform plan）；四视角 `Perspective` / `ReflectVerdict` 改为 `string` + 可注入视角清单。
+- **多维配额、脱敏、交接与 Trace 回放**：`extensions.ts` 新增 `redact` / `withRedaction`、`createHandoff` / `sendHandoff` / `consumeHandoff`、`TraceRecorder` / `renderTrace`。
+- **图引擎健壮性与存储扩展**：checkpoint id uuid 化、`appendIndex` CAS 重试、`pruneCheckpoints(ttlMs)`；`Storage` 增加可选 `delete()` / `listKeys(prefix)`，三个内置适配器全部实现。
+
+### 验证
+
+- `npm test` 全量入口通过；`extensions.test.cjs` 覆盖类别分级、dryrun 影子模式与可注入视角，`security.test.cjs` 覆盖类别策略守门。
+
 ## [1.3.2] - 2026-12-11
 
 ### 新增
@@ -74,17 +98,7 @@
 
 ### 新增 / 修复 / 变更
 
-- **通用化改造（本轮）**：把「号称通用、实则写死电商/运营后台场景」的抽象抬到 SDK 层——
-  - `createCategoryPolicy()` 按 `readonly/write/destructive/network/exec` 工具类别分级，未知工具不再一律当中危，接入方无需全量覆盖业务工具名表；旧 `defaultToolTier` 保留兼容。
-  - 影子模式分 `observe`（旧语义：只拦 mid）/ `dryrun`（所有非只读动作一律模拟，对标 Terraform plan）两档。
-  - 四视角 `Perspective` / `ReflectVerdict` 从硬编码中文联合改为 `string` + 可注入视角清单，默认建议集 `DEFAULT_PERSPECTIVES` / `DEFAULT_REFLECT_VERDICTS` 仅作提示；i18n 不再被写死。
-  - `ReflectGate` 可经 `reflectMiddleware()` 接成图引擎编译期中间件，变更类节点自动挂起闭环门、answer 前未 reflect 自动驳回。
-- **多维配额 / 预算护栏**：`checkQuota()` + `commitQuota()` 支持 per-tool 独立配额、maxStepsPerRun、token 单 run/累计上限、连续失败指数退避、滑动分钟窗口（补午夜边界突刺）；`recordFailure()` / `resetQuota()` 配套。
-- **扩展能力（`extensions.ts`）**：脱敏中间件（`redact` / `withRedaction`，过滤密钥/手机号/邮箱）、多 Agent 交接（`createHandoff` / `sendHandoff` / `listHandoffs` / `consumeHandoff`）、Trace 回放（`TraceRecorder` / `renderTrace`）。
-- **图引擎健壮性**：checkpoint id 改 uuid 化（多 Worker 不再撞车）；`appendIndex` 改 CAS 重试（并发不丢索引项）；新增 `pruneCheckpoints(ttlMs)` 清理过期快照。
-- **Storage 接口扩展**：新增可选 `delete()` / `listKeys(prefix)`，三个内置适配器全部实现；用于手动复位熔断、枚举历史 run、清理旧 checkpoint。
-
-- _（暂无待发布条目）_
+- _（暂无待发布条目；上一批通用化改造已归入 1.3.3）_
 
 ## [1.1.2] - 2026-11-19
 

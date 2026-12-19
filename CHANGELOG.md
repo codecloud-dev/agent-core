@@ -6,21 +6,9 @@
 
 ## [1.3.3] - 2026-12-18
 
-### 变更
-
-- **通用化改造正式发布**：`createCategoryPolicy()` / `getTierByCategory()` 按 `readonly/write/destructive/network/exec` 类别分级，未知工具不再一律当中危；`defaultToolTier` 保留兼容。
-- **影子模式双档**：`observe` 保持旧语义（只拦 mid），`dryrun` 对所有非只读动作（含标记 mutation 的 low）一律模拟，对标 Terraform plan。
-- **四视角去硬编码**：`Perspective` / `ReflectVerdict` 改为 `string` + 可注入清单，默认视角仅作建议，i18n 不再被写死。
-
-### 验证
-
-- `npm test` 全量通过，扩展测试覆盖分类策略、dryrun 与自定义视角。
-
-## [1.3.3] - 2026-12-18
-
 ### 新增 / 变更
 
-- **通用化改造正式发布**：把此前写死电商/运营后台场景的抽象抬到 SDK 层。`createCategoryPolicy()` 按 `readonly/write/destructive/network/exec` 工具类别分级；影子模式分 `observe`（旧语义）与 `dryrun`（所有非只读动作一律模拟，对标 Terraform plan）；四视角 `Perspective` / `ReflectVerdict` 改为 `string` + 可注入视角清单。
+- **通用化改造正式发布**：把此前写死电商/运营后台场景的抽象抬到 SDK 层。`createCategoryPolicy()` / `getTierByCategory()` 按 `readonly/write/destructive/network/exec` 工具类别分级，未知工具不再一律当中危，`defaultToolTier` 保留兼容；影子模式分 `observe`（旧语义，只拦 mid）与 `dryrun`（所有非只读动作一律模拟，对标 Terraform plan）；四视角 `Perspective` / `ReflectVerdict` 改为 `string` + 可注入视角清单，默认视角仅作建议，i18n 不再被写死。
 - **多维配额、脱敏、交接与 Trace 回放**：`extensions.ts` 新增 `redact` / `withRedaction`、`createHandoff` / `sendHandoff` / `consumeHandoff`、`TraceRecorder` / `renderTrace`。
 - **图引擎健壮性与存储扩展**：checkpoint id uuid 化、`appendIndex` CAS 重试、`pruneCheckpoints(ttlMs)`；`Storage` 增加可选 `delete()` / `listKeys(prefix)`，三个内置适配器全部实现。
 
